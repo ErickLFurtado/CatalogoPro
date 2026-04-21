@@ -26,6 +26,7 @@
   </div>
   <div class="nav-actions">
     <button id="btn-settings" class="btn btn-ghost" title="Configurações da empresa">⚙️</button>
+    <button id="btn-login" class="btn btn-outline">Entrar</button>
     <button id="btn-clients" class="btn btn-outline">Clientes</button>
     <button id="btn-register" class="btn btn-outline">Produto</button>
     <button class="cart-nav-btn empty" id="cart-nav-btn" onclick="openCart()">Lista <span class="badge" id="cart-count-nav">0</span></button>
@@ -224,6 +225,31 @@
   </div>
 </div>
 
+<!-- ══ MODAL Login ═════════════════════════════════════════════ -->
+<div class="backdrop" id="modal-login">
+  <div class="modal" style="max-width:400px">
+    <div class="modal-hd">
+      <h2>Entrar</h2>
+      <button class="modal-x" onclick="closeModal('modal-login')">✕</button>
+    </div>
+    <div class="modal-bd">
+      <div class="field">
+        <label>E-mail</label>
+        <input type="email" id="login-email" placeholder="seu@email.com">
+      </div>
+      <div class="field">
+        <label>Senha</label>
+        <input type="password" id="login-password" placeholder="Senha">
+      </div>
+      <div style="display:flex;gap:.5rem;align-items:center;margin-top:.5rem">
+        <button id="login-btn" class="btn btn-primary">Entrar</button>
+        <button id="login-demo-btn" class="btn btn-outline">Continuar em modo demo</button>
+      </div>
+      <p style="font-size:.82rem;color:var(--muted);margin-top:.75rem">Se você usar Firebase, o sistema tentará autenticar via Firebase Auth. Caso contrário tenta o backend /auth/login.</p>
+    </div>
+  </div>
+</div>
+
 <!-- ══ MODAL Configurações da Empresa ══════════════════════════ -->
 <div class="backdrop" id="modal-settings">
   <div class="modal" style="max-width:520px">
@@ -311,5 +337,6 @@
 <div class="toast-wrap" id="toasts"></div>
 
 <script src="script.js"></script>
+
 </body>
 </html>

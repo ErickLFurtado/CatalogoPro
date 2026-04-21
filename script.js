@@ -1,8 +1,17 @@
-// ══════════════════════════════════════════════════════════════
+// ═════════════════════════════════════════════════════════════=
 //  FIREBASE CONFIG
-// ══════════════════════════════════════════════════════════════
-const FB_CONFIG={apiKey:"",authDomain:"",projectId:"",storageBucket:"",messagingSenderId:"",appId:""};
-const USE_FIREBASE=Object.values(FB_CONFIG).every(v=>v.trim()!="");
+// ═════════════════════════════════════════════════════════════=
+// Configuration object used by the dynamic imports below.
+const FB_CONFIG = {
+  apiKey: "AIzaSyAkkuVgC9jEulYHqbqKF89cJ96iiXfOlXM",
+  authDomain: "catalog-pro12.firebaseapp.com",
+  projectId: "catalog-pro12",
+  storageBucket: "catalog-pro12.appspot.com",
+  messagingSenderId: "411094427411",
+  appId: "1:411094427411:web:54ae4f6ece2b319fa9dce6",
+  measurementId: "G-MM6LMEKL6W"
+};
+const USE_FIREBASE = Object.values(FB_CONFIG).every(v => v && String(v).trim() !== "");
 
 // ══════════════════════════════════════════════════════════════
 //  STORAGE — produtos
@@ -76,8 +85,67 @@ function toast(msg,type=""){
 }
 function openModal(id){document.getElementById(id).classList.add("open");document.body.style.overflow="hidden"}
 function closeModal(id){document.getElementById(id).classList.remove("open");document.body.style.overflow=""}
-document.addEventListener("keydown",e=>{if(e.key==="Escape"){["modal-reg","modal-clients","modal-client-form"].forEach(closeModal);closeCart()}});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){["modal-reg","modal-clients","modal-client-form","modal-login"].forEach(closeModal);closeCart()}});
 document.querySelectorAll(".backdrop").forEach(b=>{b.addEventListener("click",e=>{if(e.target===b)closeModal(b.id)})});
+
+// ══════════════════════════════════════════════════════════════
+//  AUTH / LOGIN
+// ══════════════════════════════════════════════════════════════
+let authToken = null;
+
+function updateAuthUI(){
+  const btn=document.getElementById("btn-login");
+  if(!btn) return;
+  btn.textContent = authToken?"Sair":"Entrar";
+}
+
+function loadAuth(){
+  authToken = localStorage.getItem("auth_token");
+  updateAuthUI();
+}
+
+async function backendLogin(email,password){
+  const url = "http://localhost:3000/auth/login";
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
+  if(!res.ok) throw new Error(await res.text());
+  const j = await res.json();
+  return j.token;
+}
+
+document.getElementById("btn-login").onclick = ()=>{
+  if(authToken){
+    // logout
+    localStorage.removeItem("auth_token");authToken=null;updateAuthUI();toast("Desconectado","ok");
+  } else openModal("modal-login");
+};
+
+document.getElementById("login-demo-btn").onclick = ()=>{closeModal('modal-login');toast('Continuando em modo demo')};
+
+document.getElementById("login-btn").onclick = async ()=>{
+  const email = document.getElementById("login-email").value.trim();
+  const pwd = document.getElementById("login-password").value;
+  if(!email||!pwd){toast('Preencha e-mail e senha','err');return}
+  const btn=document.getElementById("login-btn");btn.disabled=true;btn.textContent='Entrando…';
+  try{
+    if(USE_FIREBASE){
+      await fbInit();
+      const { getAuth, signInWithEmailAndPassword } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
+      const auth = getAuth();
+      const cred = await signInWithEmailAndPassword(auth,email,pwd);
+      const idToken = await cred.user.getIdToken();
+      localStorage.setItem('auth_token', idToken); authToken = idToken;
+      toast('Autenticado via Firebase','ok');
+    } else {
+      const token = await backendLogin(email,pwd);
+      localStorage.setItem('auth_token', token); authToken = token;
+      toast('Autenticado via backend','ok');
+    }
+    updateAuthUI();
+    closeModal('modal-login');
+  }catch(err){console.error(err);toast('Erro ao autenticar','err')}
+  finally{btn.disabled=false;btn.textContent='Entrar'}
+};
+
 
 // Input masks
 function maskDoc(el){
@@ -674,4 +742,6 @@ async function init(){
     grid.innerHTML=`<div class="empty-state"><div class="ei">⚠️</div><h3>Erro ao carregar</h3><p>Verifique o console e as configurações do Firebase</p></div>`;
   }
 }
+// load auth state then init
+loadAuth();
 init();
