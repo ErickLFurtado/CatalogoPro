@@ -6,68 +6,34 @@ const FB_CONFIG = {
   apiKey: "AIzaSyAkkuVgC9jEulYHqbqKF89cJ96iiXfOlXM",
   authDomain: "catalog-pro12.firebaseapp.com",
   projectId: "catalog-pro12",
-  storageBucket: "catalog-pro12.appspot.com",
+  storageBucket: "catalog-pro12.firebasestorage.app",
   messagingSenderId: "411094427411",
   appId: "1:411094427411:web:54ae4f6ece2b319fa9dce6",
   measurementId: "G-MM6LMEKL6W"
 };
-const USE_FIREBASE = Object.values(FB_CONFIG).every(v => v && String(v).trim() !== "");
-
-// ══════════════════════════════════════════════════════════════
-//  STORAGE — produtos
-// ══════════════════════════════════════════════════════════════
-const LS_PROD="catalogo_pro_v2";
-const LS_CLI="catalogo_cli_v1";
-
-const MOCK_PROD=[
-  {id:"m1",code:"PRD-001",name:"Cadeira Executiva",     description:"Ergonômica com apoio lombar ajustável e regulagem de altura.",          price:589.90,emoji:"🪑",imageUrl:null,createdAt:Date.now()-864e5*7},
-  {id:"m2",code:"PRD-002",name:'Monitor 24" Full HD',   description:"Resolução 1080p, taxa 75Hz, entradas HDMI e VGA. Painel IPS.",           price:899.00,emoji:"🖥",imageUrl:null,createdAt:Date.now()-864e5*6},
-  {id:"m3",code:"PRD-003",name:"Teclado Mecânico",      description:"Switch blue, retroiluminado RGB, layout ABNT2, estrutura em alumínio.", price:249.90,emoji:"⌨️",imageUrl:null,createdAt:Date.now()-864e5*5},
-  {id:"m4",code:"PRD-004",name:"Headset Gamer",         description:"Som surround 7.1, microfone retrátil com cancelamento de ruído, USB.",  price:179.90,emoji:"🎧",imageUrl:null,createdAt:Date.now()-864e5*4},
-  {id:"m5",code:"PRD-005",name:"Webcam Full HD",        description:"1080p 30fps, microfone embutido estéreo, plug & play.",                 price:139.00,emoji:"📷",imageUrl:null,createdAt:Date.now()-864e5*3},
-  {id:"m6",code:"PRD-006",name:"Mouse Sem Fio",         description:"Receptor nano USB 2.4GHz, bateria 12 meses, DPI ajustável.",            price:89.90, emoji:"🖱",imageUrl:null,createdAt:Date.now()-864e5*2},
-  {id:"m7",code:"PRD-007",name:"Nobreak 700VA",         description:"Proteção contra surtos, autonomia 15 min, bivolt automático.",          price:319.00,emoji:"🔌",imageUrl:null,createdAt:Date.now()-864e5*1},
-  {id:"m8",code:"PRD-008",name:"HD Externo 1TB",        description:"USB 3.0, compacto, compatível com Windows, Mac e Linux.",               price:249.00,emoji:"💾",imageUrl:null,createdAt:Date.now()},
-];
-const MOCK_CLI=[
-  {id:"c1",name:"Tech Solutions Ltda",doc:"12.345.678/0001-90",phone:"(11) 91234-5678",email:"compras@techsolutions.com.br",address:"Av. Paulista, 1000 — São Paulo, SP",notes:"",createdAt:Date.now()-864e5*10},
-  {id:"c2",name:"Carlos Eduardo Mendes",doc:"987.654.321-00",phone:"(21) 99876-5432",email:"carlos.mendes@gmail.com",address:"Rua das Flores, 42 — Rio de Janeiro, RJ",notes:"",createdAt:Date.now()-864e5*5},
-];
-
-function lsLoadProd(){try{const r=localStorage.getItem(LS_PROD);if(r)return JSON.parse(r);}catch(_){}localStorage.setItem(LS_PROD,JSON.stringify(MOCK_PROD));return[...MOCK_PROD]}
-function lsSaveProd(a){localStorage.setItem(LS_PROD,JSON.stringify(a))}
-function lsCodeProd(a){return"PRD-"+String(a.length+1).padStart(3,"0")}
-function lsLoadCli(){try{const r=localStorage.getItem(LS_CLI);if(r)return JSON.parse(r);}catch(_){}localStorage.setItem(LS_CLI,JSON.stringify(MOCK_CLI));return[...MOCK_CLI]}
-function lsSaveCli(a){localStorage.setItem(LS_CLI,JSON.stringify(a))}
-
-const Demo={
-  listProd: async()=>lsLoadProd().sort((a,b)=>b.createdAt-a.createdAt),
-  saveProd: async(d)=>{const a=lsLoadProd();const p={id:"l"+Date.now(),code:lsCodeProd(a),createdAt:Date.now(),...d};a.unshift(p);lsSaveProd(a);return p},
-  delProd:  async(id)=>{lsSaveProd(lsLoadProd().filter(p=>p.id!==id))},
-  upload:   async(file)=>new Promise((res,rej)=>{const r=new FileReader();r.onload=e=>res({url:e.target.result,path:null});r.onerror=rej;r.readAsDataURL(file)}),
-  listCli:  async()=>lsLoadCli().sort((a,b)=>a.name.localeCompare(b.name)),
-  saveCli:  async(d)=>{const a=lsLoadCli();if(d.id){const i=a.findIndex(c=>c.id===d.id);if(i>=0)a[i]={...a[i],...d};lsSaveCli(a);return a[i]||d;}const c={id:"cl"+Date.now(),createdAt:Date.now(),...d};a.push(c);lsSaveCli(a);return c},
-  delCli:   async(id)=>{lsSaveCli(lsLoadCli().filter(c=>c.id!==id))},
-};
-
-let _db,_st;
-async function fbInit(){if(_db)return;const{initializeApp}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js");const{getFirestore}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");const{getStorage}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js");const app=initializeApp(FB_CONFIG);_db=getFirestore(app);_st=getStorage(app)}
-const Firebase={
-  listProd: async()=>{await fbInit();const{collection,getDocs,query,orderBy}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");return(await getDocs(query(collection(_db,"produtos"),orderBy("createdAt","desc")))).docs.map(d=>({id:d.id,...d.data()}))},
-  saveProd: async(d)=>{await fbInit();const{collection,addDoc,getDocs,serverTimestamp}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");const s=await getDocs(collection(_db,"produtos"));const code="PRD-"+String(s.size+1).padStart(3,"0");const ref=await addDoc(collection(_db,"produtos"),{...d,code,createdAt:serverTimestamp()});return{id:ref.id,code,...d}},
-  delProd:  async(id,path)=>{await fbInit();const{doc,deleteDoc}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");await deleteDoc(doc(_db,"produtos",id));if(path){try{const{ref,deleteObject}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js");await deleteObject(ref(_st,path))}catch(_){}}},
-  upload:   async(file)=>{await fbInit();const{ref,uploadBytes,getDownloadURL}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js");const path="produtos/"+Date.now()+"-"+Math.random().toString(36).slice(2)+"."+file.name.split(".").pop();const r=ref(_st,path);await uploadBytes(r,file);return{url:await getDownloadURL(r),path}},
-  listCli:  async()=>{await fbInit();const{collection,getDocs,query,orderBy}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");return(await getDocs(query(collection(_db,"clientes"),orderBy("name")))).docs.map(d=>({id:d.id,...d.data()}))},
-  saveCli:  async(d)=>{await fbInit();const{collection,addDoc,doc,setDoc,serverTimestamp}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");if(d.id){const ref=doc(_db,"clientes",d.id);await setDoc(ref,{...d},{ merge:true });return d;}const ref=await addDoc(collection(_db,"clientes"),{...d,createdAt:serverTimestamp()});return{id:ref.id,...d}},
+let _db;
+async function fbInit(){if(_db)return;const{initializeApp}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js");const{getFirestore}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");const app=initializeApp(FB_CONFIG);_db=getFirestore(app)}
+const DB={
+  listProd: async()=>{await fbInit();const{collection,getDocs,query,orderBy,where}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");const prods=(await getDocs(query(collection(_db,"produtos"),where("userId","==",_currentUid),orderBy("createdAt","desc")))).docs.map(d=>({id:d.id,...d.data()}));const imgSnap=await getDocs(query(collection(_db,"img"),where("userId","==",_currentUid)));const imgs={};imgSnap.forEach(d=>imgs[d.id]=d.data().base64);return prods.map(p=>({...p,imageUrl:imgs[p.id]||null}))},
+  saveProd: async(d)=>{await fbInit();const{collection,addDoc,getDocs,doc,setDoc,serverTimestamp,query,where}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");const s=await getDocs(query(collection(_db,"produtos"),where("userId","==",_currentUid)));const code="PRD-"+String(s.size+1).padStart(3,"0");const{imageBase64,...prodData}=d;const ref=await addDoc(collection(_db,"produtos"),{...prodData,code,userId:_currentUid,createdAt:serverTimestamp()});if(imageBase64){await setDoc(doc(_db,"img",ref.id),{base64:imageBase64,userId:_currentUid})}return{id:ref.id,code,...prodData,imageUrl:imageBase64||null}},
+  delProd:  async(id)=>{await fbInit();const{doc,deleteDoc}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");await deleteDoc(doc(_db,"produtos",id));try{await deleteDoc(doc(_db,"img",id))}catch(_){}},
+  upload:   async(file)=>new Promise((res,rej)=>{const r=new FileReader();r.onload=e=>res({base64:e.target.result});r.onerror=rej;r.readAsDataURL(file)}),
+  listCli:  async()=>{await fbInit();const{collection,getDocs,query,orderBy,where}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");return(await getDocs(query(collection(_db,"clientes"),where("userId","==",_currentUid),orderBy("name")))).docs.map(d=>({id:d.id,...d.data()}))},
+  saveCli:  async(d)=>{await fbInit();const{collection,addDoc,doc,setDoc,serverTimestamp}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");if(d.id){const ref=doc(_db,"clientes",d.id);await setDoc(ref,{...d},{ merge:true });return d;}const ref=await addDoc(collection(_db,"clientes"),{...d,userId:_currentUid,createdAt:serverTimestamp()});return{id:ref.id,...d}},
   delCli:   async(id)=>{await fbInit();const{doc,deleteDoc}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");await deleteDoc(doc(_db,"clientes",id))},
+  getUsuario:   async(uid)=>{await fbInit();const{doc,getDoc}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");const s=await getDoc(doc(_db,"usuarios",uid));return s.exists()?{id:s.id,...s.data()}:null},
+  listUsuarios: async()=>{await fbInit();const{collection,getDocs,query,orderBy}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");return(await getDocs(query(collection(_db,"usuarios"),orderBy("createdAt","desc")))).docs.map(d=>({id:d.id,...d.data()}))},
+  saveUsuario:  async(uid,data)=>{await fbInit();const{doc,setDoc,serverTimestamp}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");await setDoc(doc(_db,"usuarios",uid),{...data,createdAt:serverTimestamp()})},
+  updateUsuario:async(uid,data)=>{await fbInit();const{doc,updateDoc}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");await updateDoc(doc(_db,"usuarios",uid),data)},
 };
-const DB=USE_FIREBASE?Firebase:Demo;
 
 // ══════════════════════════════════════════════════════════════
 //  STATE
 // ══════════════════════════════════════════════════════════════
 let all=[],filtered=[],cart=[],clients=[],selectedClient=null;
 let uploadFile=null,selEmoji="📦";
+let userRole=null,_registering=false,_currentUid=null;
+let _adminUsers=[],_adminTab='pendente';
 const EMOJIS=["📦","🪑","🖥","⌨️","🎧","📷","🖱","🔌","💾","💡","🗄","🔧","📱","🖨","📺","🛋","🪴","🔑","🧰","🎒"];
 
 // ══════════════════════════════════════════════════════════════
@@ -77,6 +43,14 @@ const fmtPrice=v=>Number(v).toLocaleString("pt-BR",{style:"currency",currency:"B
 const fmtDate=v=>{if(!v)return"—";const d=v.toDate?v.toDate():new Date(v);return d.toLocaleDateString("pt-BR",{day:"2-digit",month:"long",year:"numeric"})};
 const initials=name=>name.trim().split(/\s+/).slice(0,2).map(w=>w[0].toUpperCase()).join("");
 
+function togglePwd(inputId,btn){
+  const inp=document.getElementById(inputId);
+  const show=inp.type==="password";
+  inp.type=show?"text":"password";
+  btn.querySelector(".eye-icon").style.display=show?"none":"";
+  btn.querySelector(".eye-off-icon").style.display=show?"":"none";
+}
+
 function toast(msg,type=""){
   const el=document.createElement("div");el.className="toast "+type;el.textContent=msg;
   document.getElementById("toasts").appendChild(el);
@@ -85,7 +59,7 @@ function toast(msg,type=""){
 }
 function openModal(id){document.getElementById(id).classList.add("open");document.body.style.overflow="hidden"}
 function closeModal(id){document.getElementById(id).classList.remove("open");document.body.style.overflow=""}
-document.addEventListener("keydown",e=>{if(e.key==="Escape"){["modal-reg","modal-clients","modal-client-form","modal-login"].forEach(closeModal);closeCart()}});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){["modal-reg","modal-clients","modal-client-form","modal-register","modal-admin"].forEach(closeModal);closeCart();if(authToken)closeModal("modal-login");}});
 document.querySelectorAll(".backdrop").forEach(b=>{b.addEventListener("click",e=>{if(e.target===b)closeModal(b.id)})});
 
 // ══════════════════════════════════════════════════════════════
@@ -104,22 +78,14 @@ function loadAuth(){
   updateAuthUI();
 }
 
-async function backendLogin(email,password){
-  const url = "http://localhost:3000/auth/login";
-  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
-  if(!res.ok) throw new Error(await res.text());
-  const j = await res.json();
-  return j.token;
-}
-
-document.getElementById("btn-login").onclick = ()=>{
+document.getElementById("btn-login").onclick = async()=>{
   if(authToken){
-    // logout
-    localStorage.removeItem("auth_token");authToken=null;updateAuthUI();toast("Desconectado","ok");
+    await fbInit();
+    const{getAuth,signOut}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
+    await signOut(getAuth());
+    localStorage.removeItem("auth_token");authToken=null;userRole=null;_currentUid=null;updateAuthUI();updateAdminBtn();_contentLoaded=false;toast("Desconectado","ok");
   } else openModal("modal-login");
 };
-
-document.getElementById("login-demo-btn").onclick = ()=>{closeModal('modal-login');toast('Continuando em modo demo')};
 
 document.getElementById("login-btn").onclick = async ()=>{
   const email = document.getElementById("login-email").value.trim();
@@ -127,25 +93,163 @@ document.getElementById("login-btn").onclick = async ()=>{
   if(!email||!pwd){toast('Preencha e-mail e senha','err');return}
   const btn=document.getElementById("login-btn");btn.disabled=true;btn.textContent='Entrando…';
   try{
-    if(USE_FIREBASE){
-      await fbInit();
-      const { getAuth, signInWithEmailAndPassword } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
-      const auth = getAuth();
-      const cred = await signInWithEmailAndPassword(auth,email,pwd);
-      const idToken = await cred.user.getIdToken();
-      localStorage.setItem('auth_token', idToken); authToken = idToken;
-      toast('Autenticado via Firebase','ok');
-    } else {
-      const token = await backendLogin(email,pwd);
-      localStorage.setItem('auth_token', token); authToken = token;
-      toast('Autenticado via backend','ok');
-    }
-    updateAuthUI();
-    closeModal('modal-login');
-  }catch(err){console.error(err);toast('Erro ao autenticar','err')}
+    await fbInit();
+    const { getAuth, signInWithEmailAndPassword } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
+    await signInWithEmailAndPassword(getAuth(),email,pwd);
+    // onAuthStateChanged verifica status e cuida do restante
+  }catch(err){
+    console.error(err);
+    const c=err.code;
+    if(c==='auth/user-not-found'||c==='auth/wrong-password'||c==='auth/invalid-credential'){toast('E-mail ou senha incorretos','err')}
+    else{toast('Erro ao autenticar','err')}
+  }
   finally{btn.disabled=false;btn.textContent='Entrar'}
 };
 
+
+// ── Registro de nova conta ─────────────────────────────────────
+document.getElementById("link-register").onclick=(e)=>{
+  e.preventDefault();closeModal("modal-login");openModal("modal-register");
+};
+
+document.getElementById("reg-btn").onclick=async()=>{
+  const name=document.getElementById("reg-name").value.trim();
+  const email=document.getElementById("reg-email").value.trim();
+  const pwd=document.getElementById("reg-password").value;
+  const pwd2=document.getElementById("reg-confirm").value;
+  let ok=true;
+  const chk=(fid,val,msg)=>{const f=document.getElementById(fid);if(!val){f.classList.add("bad");f.querySelector(".err").textContent=msg;ok=false}else f.classList.remove("bad")};
+  chk("freg-name",name,"Nome é obrigatório");
+  chk("freg-email",email&&/\S+@\S+\.\S+/.test(email),"E-mail inválido");
+  chk("freg-pwd",pwd.length>=6,"Mínimo 6 caracteres");
+  chk("freg-pwd2",pwd===pwd2,"Senhas não coincidem");
+  if(!ok)return;
+  const btn=document.getElementById("reg-btn");btn.disabled=true;btn.textContent="Solicitando…";
+  _registering=true;
+  try{
+    await fbInit();
+    const{getAuth,createUserWithEmailAndPassword,signOut}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
+    const cred=await createUserWithEmailAndPassword(getAuth(),email,pwd);
+    await DB.saveUsuario(cred.user.uid,{name,email,status:"pendente",role:"user"});
+    await signOut(getAuth());
+    closeModal("modal-register");openModal("modal-login");
+    toast("Solicitação enviada! Aguarde a aprovação de um administrador.","ok");
+  }catch(err){
+    console.error(err);
+    if(err.code==="auth/email-already-in-use"){toast("Este e-mail já está em uso","err")}
+    else{toast("Erro ao criar conta","err")}
+  }finally{btn.disabled=false;btn.textContent="Solicitar acesso";_registering=false}
+};
+
+// ── Admin Panel ────────────────────────────────────────────────
+function updateAdminBtn(){
+  const btn=document.getElementById("btn-admin");
+  if(btn)btn.classList.toggle("hidden",userRole!=="admin");
+}
+
+document.getElementById("btn-admin").onclick=async()=>{openModal("modal-admin");await loadAdminUsers()};
+
+async function loadAdminUsers(){
+  document.getElementById("admin-users-list").innerHTML=`<div class="loader"><div class="spinner"></div></div>`;
+  try{
+    _adminUsers=await DB.listUsuarios();
+    renderAdminUsers();updateAdminCounts();
+  }catch(e){
+    console.error(e);
+    document.getElementById("admin-users-list").innerHTML=`<p style="color:var(--danger);padding:1rem">Erro ao carregar usuários</p>`;
+  }
+}
+
+function updateAdminCounts(){
+  ["pendente","aprovado","rejeitado"].forEach(s=>{
+    const el=document.getElementById(`admin-count-${s}`);
+    const n=_adminUsers.filter(u=>u.status===s).length;
+    if(el)el.textContent=n||"";
+  });
+}
+
+function switchAdminTab(tab){
+  _adminTab=tab;
+  document.querySelectorAll(".admin-tab").forEach(t=>t.classList.toggle("active",t.dataset.tab===tab));
+  renderAdminUsers();
+}
+
+function renderAdminUsers(){
+  const list=document.getElementById("admin-users-list");
+  const users=_adminUsers.filter(u=>u.status===_adminTab);
+  if(!users.length){list.innerHTML=`<div style="text-align:center;padding:2rem;color:var(--hint);font-size:.875rem">Nenhum usuário nesta categoria</div>`;return}
+  list.innerHTML=users.map(u=>{
+    const date=u.createdAt?fmtDate(u.createdAt):"—";
+    const isSelf=u.id===_currentUid;
+    const roleSelect=_adminTab==="aprovado"
+      ?`<div class="auc-role-wrap">
+          <label class="auc-role-label">Nível</label>
+          <select class="auc-role-select" data-uid="${u.id}" onchange="changeUserRole('${u.id}',this.value)" ${isSelf?"disabled title='Você não pode alterar seu próprio nível'":""}>
+            <option value="user" ${(u.role||"user")==="user"?"selected":""}>Usuário comum</option>
+            <option value="admin" ${u.role==="admin"?"selected":""}>Administrador</option>
+          </select>
+          ${isSelf?`<span class="auc-self-tag">você</span>`:""}
+        </div>`
+      :"";
+    const actions=_adminTab==="pendente"
+      ?`<button class="btn btn-primary" style="font-size:.78rem;padding:.4rem .8rem" onclick="approveUser('${u.id}')">Aprovar</button><button class="btn btn-outline" style="font-size:.78rem;padding:.4rem .8rem;color:var(--danger);border-color:var(--danger)" onclick="rejectUser('${u.id}')">Rejeitar</button>`
+      :_adminTab==="aprovado"
+      ?`<button class="btn btn-outline" style="font-size:.78rem;padding:.4rem .8rem;color:var(--danger);border-color:var(--danger)" onclick="rejectUser('${u.id}')">Revogar</button>`
+      :`<button class="btn btn-primary" style="font-size:.78rem;padding:.4rem .8rem" onclick="approveUser('${u.id}')">Aprovar</button>`;
+    return`<div class="admin-user-card">
+      <div class="auc-avatar">${initials(u.name||u.email||"?")}</div>
+      <div class="auc-info">
+        <div class="auc-name">${u.name||"(sem nome)"}</div>
+        <div class="auc-email">${u.email||""}</div>
+        <div class="auc-date">${date}</div>
+      </div>
+      ${roleSelect}
+      <div class="auc-actions">${actions}</div>
+    </div>`;
+  }).join("");
+}
+
+async function approveUser(uid){
+  try{
+    await DB.updateUsuario(uid,{status:"aprovado"});
+    const u=_adminUsers.find(x=>x.id===uid);if(u)u.status="aprovado";
+    renderAdminUsers();updateAdminCounts();toast("Usuário aprovado!","ok");
+  }catch(e){console.error(e);toast("Erro ao aprovar","err")}
+}
+
+async function rejectUser(uid){
+  try{
+    await DB.updateUsuario(uid,{status:"rejeitado"});
+    const u=_adminUsers.find(x=>x.id===uid);if(u)u.status="rejeitado";
+    renderAdminUsers();updateAdminCounts();toast("Usuário rejeitado","ok");
+  }catch(e){console.error(e);toast("Erro ao rejeitar","err")}
+}
+
+async function toggleAdmin(uid,currentRole){
+  const isNowAdmin=currentRole==="admin";
+  const newRole=isNowAdmin?"user":"admin";
+  const msg=isNowAdmin?"Remover privilégios de administrador deste usuário?":"Tornar este usuário administrador?";
+  if(!confirm(msg))return;
+  try{
+    await DB.updateUsuario(uid,{role:newRole});
+    const u=_adminUsers.find(x=>x.id===uid);if(u)u.role=newRole;
+    renderAdminUsers();updateAdminCounts();
+    toast(isNowAdmin?"Admin removido":"Usuário promovido a admin!","ok");
+  }catch(e){console.error(e);toast("Erro ao alterar função","err")}
+}
+
+async function changeUserRole(uid,newRole){
+  if(uid===_currentUid){toast("Você não pode alterar seu próprio nível","err");renderAdminUsers();return}
+  const u=_adminUsers.find(x=>x.id===uid);if(!u)return;
+  const label=newRole==="admin"?"Administrador":"Usuário comum";
+  if(!confirm(`Alterar nível de "${u.name||u.email}" para ${label}?`)){renderAdminUsers();return}
+  try{
+    await DB.updateUsuario(uid,{role:newRole});
+    u.role=newRole;
+    renderAdminUsers();updateAdminCounts();
+    toast(`Nível alterado para ${label}`,"ok");
+  }catch(e){console.error(e);toast("Erro ao alterar nível","err");renderAdminUsers()}
+}
 
 // Input masks
 function maskDoc(el){
@@ -381,6 +485,7 @@ function renderGrid(){
       <div class="card-img">${img}
         <span class="card-badge">${p.code}</span>
         <span class="in-cart-tag">✓ Na lista</span>
+        <button class="btn-del-card" data-id="${p.id}" title="Excluir produto">🗑</button>
       </div>
       <div class="card-body">
         <div class="card-name">${p.name}</div>
@@ -397,12 +502,26 @@ function renderGrid(){
   }).join("");
   grid.querySelectorAll(".btn-add").forEach(b=>b.onclick=e=>{e.stopPropagation();addToCart(all.find(x=>x.id===b.dataset.id))});
   grid.querySelectorAll(".qty-ctrl button").forEach(b=>b.onclick=e=>{e.stopPropagation();changeQty(b.dataset.id,Number(b.dataset.d))});
+  grid.querySelectorAll(".btn-del-card").forEach(b=>b.onclick=e=>{e.stopPropagation();deleteProduct(b.dataset.id)});
 }
 function updateCardStates(){renderGrid()}
+
+async function deleteProduct(id){
+  const p=all.find(x=>x.id===id);if(!p)return;
+  if(!confirm(`Excluir o produto "${p.name}"?`))return;
+  try{
+    await DB.delProd(id);
+    all=all.filter(x=>x.id!==id);
+    filtered=filtered.filter(x=>x.id!==id);
+    cart=cart.filter(i=>i.product.id!==id);
+    renderGrid();updateLabel();updateNextCode();updateCartUI();
+    toast("Produto excluído","ok");
+  }catch(e){console.error(e);toast("Erro ao excluir produto","err")}
+}
 function updateLabel(){const q=document.getElementById("hero-input").value.trim(),n=filtered.length;label.textContent=q?`Resultados para "${q}" — ${n} produto${n!==1?"s":""}`:`Todos os produtos — ${n}`}
 function updateNextCode(){
   const el = document.getElementById("next-code");
-  if(el) el.textContent = lsCodeProd(all);
+  if(el) el.textContent = "PRD-" + String(all.length + 1).padStart(3, "0");
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -455,9 +574,9 @@ document.getElementById("save-btn").onclick=async()=>{
   if(!ok)return;
   const btn=document.getElementById("save-btn");btn.disabled=true;btn.textContent="Salvando…";
   try{
-    let imageUrl=null,imagePath=null;
-    if(uploadFile){const r=await DB.upload(uploadFile);imageUrl=r.url;imagePath=r.path}
-    const p=await DB.saveProd({name,description:desc,price:priceRaw,emoji:selEmoji,imageUrl,imagePath});
+    let imageBase64=null;
+    if(uploadFile){const r=await DB.upload(uploadFile);imageBase64=r.base64}
+    const p=await DB.saveProd({name,description:desc,price:priceRaw,emoji:selEmoji,imageBase64});
     all.unshift(p);filtered=[...all];renderGrid();updateLabel();updateNextCode();
     closeModal("modal-reg");toast("Produto cadastrado!","ok");
   }catch(e){console.error(e);toast("Erro ao salvar","err")}
@@ -727,20 +846,76 @@ function generatePDF(){
 }
 
 // ══════════════════════════════════════════════════════════════
-//  INIT
+//  CONTENT LOADER (após login)
 // ══════════════════════════════════════════════════════════════
-async function init(){
-  if(!USE_FIREBASE)document.getElementById("demo-banner").classList.remove("hidden");
+let _contentLoaded = false;
+async function loadContent(){
+  if(_contentLoaded) return;
+  _contentLoaded = true;
   grid.innerHTML=`<div class="loader"><div class="spinner"></div></div>`;
   try{
-    [all,clients]=await Promise.all([DB.listProd(),DB.listCli()]);
+    const isAuth = !!authToken;
+    all = await DB.listProd();
     filtered=[...all];
     renderGrid();updateLabel();updateNextCode();buildEmojis();updateCartUI();
-    renderClientsModal();updateClientDropdown();
+    if(isAuth){
+      clients = await DB.listCli();
+      renderClientsModal();updateClientDropdown();
+    }
   }catch(e){
     console.error(e);
     grid.innerHTML=`<div class="empty-state"><div class="ei">⚠️</div><h3>Erro ao carregar</h3><p>Verifique o console e as configurações do Firebase</p></div>`;
   }
+}
+
+// ══════════════════════════════════════════════════════════════
+//  INIT
+// ══════════════════════════════════════════════════════════════
+async function init(){
+  // Bloqueia a UI até o Firebase resolver o estado de auth
+  grid.innerHTML=`<div class="loader"><div class="spinner"></div></div>`;
+  await fbInit();
+  const { getAuth, onAuthStateChanged, signOut } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
+  onAuthStateChanged(getAuth(), async (user) => {
+    if(_registering) return; // ignora disparos durante o fluxo de registro
+    if(user){
+      const userData=await DB.getUsuario(user.uid);
+      if(userData && userData.status==="pendente"){
+        await signOut(getAuth());
+        authToken=null;userRole=null;_currentUid=null;updateAuthUI();updateAdminBtn();
+        grid.innerHTML=`<div class="empty-state"><div class="ei">⏳</div><h3>Aguardando aprovação</h3><p>Sua solicitação está sendo analisada por um administrador.</p></div>`;
+        toast("Conta aguardando aprovação","err");
+        return;
+      }
+      if(userData && userData.status==="rejeitado"){
+        await signOut(getAuth());
+        authToken=null;userRole=null;_currentUid=null;updateAuthUI();updateAdminBtn();
+        grid.innerHTML=`<div class="empty-state"><div class="ei">🚫</div><h3>Acesso negado</h3><p>Sua solicitação foi recusada. Entre em contato com o administrador.</p></div>`;
+        toast("Acesso negado pelo administrador","err");
+        return;
+      }
+      // Sem doc = usuário legado → criar como admin (bootstrap)
+      if(!userData){
+        await DB.saveUsuario(user.uid,{name:user.email,email:user.email,status:"aprovado",role:"admin"});
+        userRole="admin";
+      } else {
+        userRole=userData.role||"user";
+      }
+      _currentUid=user.uid;
+      authToken=await user.getIdToken();
+      localStorage.setItem("auth_token",authToken);
+      updateAuthUI();updateAdminBtn();
+      closeModal("modal-login");
+      _contentLoaded=false;
+      loadContent();
+    } else {
+      authToken=null;userRole=null;_currentUid=null;
+      updateAuthUI();updateAdminBtn();
+      // Nenhum usuário logado — abre o modal de login
+      grid.innerHTML=`<div class="empty-state"><div class="ei">🔒</div><h3>Faça login para continuar</h3><p>Use o botão <strong>Entrar</strong> no menu para acessar o catálogo.</p></div>`;
+      openModal('modal-login');
+    }
+  });
 }
 // load auth state then init
 loadAuth();

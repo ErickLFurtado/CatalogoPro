@@ -1,10 +1,17 @@
 {
   "hosting": {
-    "public": "y",
+    "public": ".",
     "ignore": [
       "firebase.json",
+      "firestore.rules",
+      "firestore.indexes.json",
+      "storage.rules",
+      "cors.json",
       "**/.*",
-      "**/node_modules/**"
+      "**/node_modules/**",
+      "Backend/**",
+      "y/**",
+      "skills-lock.json"
     ],
     "rewrites": [
       {
@@ -12,5 +19,9 @@
         "destination": "/index.html"
       }
     ]
+  },
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
   }
 }

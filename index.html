@@ -8,12 +8,6 @@
 </head>
 <body>
 
-<!-- ── Demo Banner ── -->
-<div class="demo-banner hidden" id="demo-banner">
-  <span>🧪 <strong>Modo demo</strong> — dados salvos no navegador. Configure Firebase em <code>FB_CONFIG</code> no JS.</span>
-  <button onclick="this.parentElement.classList.add('hidden')">✕</button>
-</div>
-
 <!-- ── Navbar ── -->
 <nav class="navbar">
   <a class="logo" href="#">▪ Catálogo<span>Pro</span></a>
@@ -26,6 +20,7 @@
   </div>
   <div class="nav-actions">
     <button id="btn-settings" class="btn btn-ghost" title="Configurações da empresa">⚙️</button>
+    <button id="btn-admin" class="btn btn-ghost hidden" title="Painel admin">👤 Admin</button>
     <button id="btn-login" class="btn btn-outline">Entrar</button>
     <button id="btn-clients" class="btn btn-outline">Clientes</button>
     <button id="btn-register" class="btn btn-outline">Produto</button>
@@ -239,13 +234,18 @@
       </div>
       <div class="field">
         <label>Senha</label>
-        <input type="password" id="login-password" placeholder="Senha">
+        <div class="pwd-wrap">
+          <input type="password" id="login-password" placeholder="Senha">
+          <button type="button" class="pwd-eye" onclick="togglePwd('login-password',this)" tabindex="-1" aria-label="Ver senha">
+            <svg class="eye-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg class="eye-off-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+          </button>
+        </div>
       </div>
       <div style="display:flex;gap:.5rem;align-items:center;margin-top:.5rem">
         <button id="login-btn" class="btn btn-primary">Entrar</button>
-        <button id="login-demo-btn" class="btn btn-outline">Continuar em modo demo</button>
       </div>
-      <p style="font-size:.82rem;color:var(--muted);margin-top:.75rem">Se você usar Firebase, o sistema tentará autenticar via Firebase Auth. Caso contrário tenta o backend /auth/login.</p>
+      <p style="text-align:center;margin-top:.75rem;font-size:.82rem;color:var(--muted)">Não tem conta? <a href="#" id="link-register" style="color:var(--primary);font-weight:600;text-decoration:none">Solicitar acesso</a></p>
     </div>
   </div>
 </div>
@@ -329,6 +329,73 @@
     <div class="modal-ft">
       <button id="settings-save-btn" class="btn btn-primary btn-lg" style="flex:1">Salvar configurações</button>
       <button class="btn btn-outline btn-lg" onclick="closeModal('modal-settings')">Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ MODAL Solicitar acesso ════════════════════════════════ -->
+<div class="backdrop" id="modal-register">
+  <div class="modal" style="max-width:420px">
+    <div class="modal-hd">
+      <h2>Solicitar acesso</h2>
+      <button class="modal-x" onclick="closeModal('modal-register');openModal('modal-login')">✕</button>
+    </div>
+    <div class="modal-bd">
+      <p style="font-size:.82rem;color:var(--muted);margin-bottom:1rem">Preencha os dados abaixo. Um administrador irá revisar e aprovar seu acesso.</p>
+      <div class="field" id="freg-name">
+        <label>Nome completo <span style="color:var(--danger)">*</span></label>
+        <input type="text" id="reg-name" placeholder="Seu nome completo" autocomplete="name">
+        <span class="err"></span>
+      </div>
+      <div class="field" id="freg-email">
+        <label>E-mail <span style="color:var(--danger)">*</span></label>
+        <input type="email" id="reg-email" placeholder="seu@email.com" autocomplete="email">
+        <span class="err"></span>
+      </div>
+      <div class="field" id="freg-pwd">
+        <label>Senha <span style="color:var(--danger)">*</span></label>
+        <div class="pwd-wrap">
+          <input type="password" id="reg-password" placeholder="Mínimo 6 caracteres" autocomplete="new-password">
+          <button type="button" class="pwd-eye" onclick="togglePwd('reg-password',this)" tabindex="-1" aria-label="Ver senha">
+            <svg class="eye-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg class="eye-off-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+          </button>
+        </div>
+        <span class="err"></span>
+      </div>
+      <div class="field" id="freg-pwd2">
+        <label>Confirmar senha <span style="color:var(--danger)">*</span></label>
+        <div class="pwd-wrap">
+          <input type="password" id="reg-confirm" placeholder="Repita a senha" autocomplete="new-password">
+          <button type="button" class="pwd-eye" onclick="togglePwd('reg-confirm',this)" tabindex="-1" aria-label="Ver senha">
+            <svg class="eye-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg class="eye-off-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+          </button>
+        </div>
+        <span class="err"></span>
+      </div>
+    </div>
+    <div class="modal-ft">
+      <button id="reg-btn" class="btn btn-primary btn-lg" style="flex:1">Solicitar acesso</button>
+      <button class="btn btn-outline btn-lg" onclick="closeModal('modal-register');openModal('modal-login')">Voltar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ MODAL Admin ════════════════════════════════════════════ -->
+<div class="backdrop" id="modal-admin">
+  <div class="modal" style="max-width:660px">
+    <div class="modal-hd">
+      <h2>👤 Gerenciar usuários</h2>
+      <button class="modal-x" onclick="closeModal('modal-admin')">✕</button>
+    </div>
+    <div class="modal-bd">
+      <div class="admin-tabs">
+        <button class="admin-tab active" data-tab="pendente" onclick="switchAdminTab('pendente')">Pendentes <span id="admin-count-pendente" class="admin-tab-badge"></span></button>
+        <button class="admin-tab" data-tab="aprovado" onclick="switchAdminTab('aprovado')">Aprovados <span id="admin-count-aprovado" class="admin-tab-badge"></span></button>
+        <button class="admin-tab" data-tab="rejeitado" onclick="switchAdminTab('rejeitado')">Rejeitados <span id="admin-count-rejeitado" class="admin-tab-badge"></span></button>
+      </div>
+      <div id="admin-users-list" style="margin-top:1rem"></div>
     </div>
   </div>
 </div>

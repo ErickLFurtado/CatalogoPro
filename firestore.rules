@@ -1,0 +1,77 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid))
+        && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.role == "admin";
+    }
+
+    function isOwner(data) {
+      return data.userId == request.auth.uid;
+    }
+
+    function isValidProduto() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['name', 'price'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 200
+        && data.price is number && data.price >= 0
+        && (!('description' in data) || data.description is string)
+        && (!('emoji' in data) || data.emoji is string);
+    }
+
+    function isValidCliente() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['name'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 200
+        && (!('email' in data) || data.email is string)
+        && (!('phone' in data) || data.phone is string)
+        && (!('doc' in data) || data.doc is string);
+    }
+
+    // -- Imagens (base64) --
+    // Qualquer usuario autenticado pode listar/ler (query filtrada por userId no client).
+    // Escrita restrita ao dono.
+    match /img/{imgId} {
+      allow read:   if isAuthenticated();
+      allow create: if isAuthenticated() && isOwner(request.resource.data);
+      allow update: if isAuthenticated() && isOwner(resource.data);
+      allow delete: if isAuthenticated() && isOwner(resource.data);
+    }
+
+    // -- Produtos --
+    // Qualquer usuario autenticado pode listar/ler (query filtrada por userId no client).
+    // Escrita restrita ao dono.
+    match /produtos/{produtoId} {
+      allow read:   if isAuthenticated();
+      allow create: if isAuthenticated() && isValidProduto() && isOwner(request.resource.data);
+      allow update: if isAuthenticated() && isValidProduto() && isOwner(resource.data);
+      allow delete: if isAuthenticated() && isOwner(resource.data);
+    }
+
+    // -- Clientes --
+    // Qualquer usuario autenticado pode listar/ler (query filtrada por userId no client).
+    // Escrita restrita ao dono.
+    match /clientes/{clienteId} {
+      allow read:   if isAuthenticated();
+      allow create: if isAuthenticated() && isValidCliente() && isOwner(request.resource.data);
+      allow update: if isAuthenticated() && isValidCliente() && isOwner(resource.data);
+      allow delete: if isAuthenticated() && isOwner(resource.data);
+    }
+
+    // -- Usuarios --
+    match /usuarios/{userId} {
+      allow get:    if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      allow list:   if isAdmin();
+      allow create: if isAuthenticated() && request.auth.uid == userId;
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+  }
+}
