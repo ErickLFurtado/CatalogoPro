@@ -490,7 +490,7 @@ function renderCartItems(){
       </div>
       <div class="ci-controls">
         <button class="ci-qty-btn remove" data-id="${p.id}" data-d="-1">−</button>
-        <span class="ci-qty">${qty}</span>
+        <span class="ci-qty" data-id="${p.id}">${qty}</span>
         <button class="ci-qty-btn" data-id="${p.id}" data-d="1">+</button>
       </div>
     </div>`;
@@ -511,6 +511,28 @@ function renderCartItems(){
   });
   list.querySelectorAll('.ci-clear-override').forEach(b=>b.onclick=()=>{
     const id = b.dataset.id; const item = cartFind(id); if(!item) return; delete item.overrideTotal; updateCartUI();
+  });
+  // allow manual edit of quantity by clicking the qty span
+  list.querySelectorAll('.ci-qty').forEach(span=>{
+    span.onclick = ()=>{
+      const id = span.dataset.id;
+      const item = cartFind(id);
+      if(!item) return;
+      // prevent creating multiple inputs
+      if(span.querySelector('input')) return;
+      const inp = document.createElement('input');
+      inp.type = 'number'; inp.min = 1; inp.value = item.qty; inp.className = 'ci-qty-input';
+      inp.onkeydown = (e)=>{ if(e.key==='Enter'){ e.preventDefault(); inp.blur(); } };
+      inp.onblur = ()=>{
+        const v = parseInt(inp.value);
+        if(isNaN(v) || v<=0){ cart = cart.filter(i=>i.product.id!==id); }
+        else { item.qty = v; }
+        updateCartUI(); updateCardStates();
+      };
+      span.textContent = '';
+      span.appendChild(inp);
+      inp.focus(); inp.select();
+    };
   });
 }
 
