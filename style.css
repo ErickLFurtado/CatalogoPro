@@ -146,6 +146,11 @@ input,textarea,select{font-family:inherit}
 .ci-code{font-size:.65rem;font-family:monospace;font-weight:600;color:var(--hint)}
 .ci-name{font-size:.85rem;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ci-price{font-size:.8rem;color:var(--primary);font-weight:600}
+.ci-override-row{display:flex;align-items:center;gap:.5rem;margin-top:.45rem}
+.ci-override-row label{font-size:.75rem;color:var(--hint);min-width:70px}
+.ci-override{flex:1;padding:.35rem .5rem;border:1px solid var(--border);border-radius:6px;background:var(--card);font-size:.9rem}
+.ci-clear-override{background:none;border:none;color:var(--hint);cursor:pointer;padding:4px 6px;border-radius:6px}
+.ci-clear-override:hover{background:var(--danger-bg);color:var(--danger)}
 .ci-controls{display:flex;align-items:center;gap:.3rem;flex-shrink:0}
 .ci-qty-btn{width:26px;height:26px;border-radius:50%;border:1px solid var(--border);background:var(--subtle);color:var(--text);font-size:1rem;font-weight:700;display:flex;align-items:center;justify-content:center;transition:all var(--t)}
 .ci-qty-btn:hover{background:var(--primary-light);border-color:var(--primary-mid);color:var(--primary)}
