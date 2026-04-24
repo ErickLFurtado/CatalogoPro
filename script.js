@@ -43,6 +43,25 @@ const fmtPrice=v=>Number(v).toLocaleString("pt-BR",{style:"currency",currency:"B
 const fmtDate=v=>{if(!v)return"—";const d=v.toDate?v.toDate():new Date(v);return d.toLocaleDateString("pt-BR",{day:"2-digit",month:"long",year:"numeric"})};
 const initials=name=>name.trim().split(/\s+/).slice(0,2).map(w=>w[0].toUpperCase()).join("");
 
+// Parse a user-entered currency string (e.g. "12,34" or "R$ 12,34") to number
+function parseCurrency(str){
+  if(str==null) return null;
+  const s = String(str).trim();
+  if(s.length===0) return null;
+  // Remove currency symbol and spaces
+  let cleaned = s.replace(/[^\d,.-]/g, "");
+  // If contains comma and dot, assume dot thousand, comma decimals -> remove dots
+  if(cleaned.indexOf(',')>-1 && cleaned.indexOf('.')>-1){
+    cleaned = cleaned.replace(/\./g,'');
+    cleaned = cleaned.replace(/,/g,'.');
+  } else {
+    // Replace comma with dot for decimal
+    cleaned = cleaned.replace(/,/g,'.');
+  }
+  const n = parseFloat(cleaned);
+  return Number.isFinite(n) ? n : null;
+}
+
 function togglePwd(inputId,btn){
   const inp=document.getElementById(inputId);
   const show=inp.type==="password";
@@ -404,13 +423,18 @@ document.getElementById("btn-clients").onclick=()=>{openModal("modal-clients")};
 // ══════════════════════════════════════════════════════════════
 //  CART
 // ══════════════════════════════════════════════════════════════
-const cartTotal=()=>cart.reduce((s,i)=>s+i.product.price*i.qty,0);
+const lineTotal = item => (typeof item.overrideTotal === 'number' ? item.overrideTotal : item.product.price * item.qty);
+const cartTotal=()=>cart.reduce((s,i)=>s+lineTotal(i),0);
 const cartQty=()=>cart.reduce((s,i)=>s+i.qty,0);
 const cartFind=id=>cart.find(i=>i.product.id===id);
 
 function addToCart(product){
   const ex=cartFind(product.id);
-  ex?ex.qty++:cart.push({product,qty:1});
+  if(ex){
+    ex.qty++;
+  }else{
+    cart.push({product,qty:1,overrideTotal:undefined});
+  }
   updateCartUI();updateCardStates();
   toast(`${product.name} adicionado`, "ok");
 }
@@ -438,8 +462,8 @@ function updateCartUI(){
   document.getElementById("cart-ft").style.display=qty>0?"block":"none";
   if(qty>0){
     document.getElementById("cart-summary").innerHTML=
-      cart.map(({product:p,qty:q})=>`<div class="cart-summary-row"><span>${p.name} ×${q}</span><span>${fmtPrice(p.price*q)}</span></div>`).join("")+
-      `<div class="cart-summary-row total"><span>Total</span><span>${fmtPrice(total)}</span></div>`;
+      cart.map(i=>`<div class="cart-summary-row"><span>${i.product.name} ×${i.qty}</span><span>${fmtPrice(lineTotal(i))}</span></div>`).join("")+`
+      <div class="cart-summary-row total"><span>Total</span><span>${fmtPrice(total)}</span></div>`;
   }
   updateCartWarn();
   if(document.getElementById("cart-backdrop").classList.contains("open"))renderCartItems();
@@ -448,14 +472,21 @@ function updateCartUI(){
 function renderCartItems(){
   const list=document.getElementById("cart-list");
   if(!cart.length){list.innerHTML=`<div class="cart-empty"><div class="ce">🛒</div><p>Sua lista está vazia.<br>Adicione produtos do catálogo.</p></div>`;return}
-  list.innerHTML=cart.map(({product:p,qty})=>{
+  list.innerHTML=cart.map(({product:p,qty,overrideTotal})=>{
     const img=p.imageUrl?`<img src="${p.imageUrl}" alt="">`:`<span>${p.emoji||"📦"}</span>`;
+    const lt = (typeof overrideTotal === 'number') ? overrideTotal : p.price*qty;
+    const overrideVal = (typeof overrideTotal === 'number') ? fmtPrice(overrideTotal) : '';
     return`<div class="cart-item">
       <div class="ci-img">${img}</div>
       <div class="ci-info">
         <div class="ci-code">${p.code}</div>
         <div class="ci-name">${p.name}</div>
-        <div class="ci-price">${fmtPrice(p.price)} × ${qty} = <strong>${fmtPrice(p.price*qty)}</strong></div>
+        <div class="ci-price">${fmtPrice(p.price)} × ${qty} = <strong>${fmtPrice(lt)}</strong></div>
+        <div class="ci-override-row">
+          <label>Valor final:</label>
+          <input class="ci-override" data-id="${p.id}" placeholder="${fmtPrice(p.price*qty)}" value="${overrideVal}">
+          <button class="ci-clear-override" data-id="${p.id}" title="Limpar">✕</button>
+        </div>
       </div>
       <div class="ci-controls">
         <button class="ci-qty-btn remove" data-id="${p.id}" data-d="-1">−</button>
@@ -465,6 +496,22 @@ function renderCartItems(){
     </div>`;
   }).join("");
   list.querySelectorAll(".ci-qty-btn").forEach(b=>b.onclick=()=>changeQty(b.dataset.id,Number(b.dataset.d)));
+  // override handlers
+  list.querySelectorAll('.ci-override').forEach(inp=>{
+    inp.onkeydown = (e)=>{ if(e.key==='Enter'){ e.preventDefault(); inp.blur(); } };
+    inp.onblur = ()=>{
+      const id = inp.dataset.id;
+      const item = cartFind(id);
+      if(!item) return;
+      const val = parseCurrency(inp.value);
+      if(val===null){ delete item.overrideTotal; }
+      else{ item.overrideTotal = val; }
+      updateCartUI();
+    };
+  });
+  list.querySelectorAll('.ci-clear-override').forEach(b=>b.onclick=()=>{
+    const id = b.dataset.id; const item = cartFind(id); if(!item) return; delete item.overrideTotal; updateCartUI();
+  });
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -739,22 +786,25 @@ function generatePDF(){
       <p style="margin-top:.2rem">Aos cuidados de: <strong>${c.contact||c.name}</strong></p>
     </div>`;
 
-  // ── Linhas da tabela de itens ────────────────────────────────
-  const itemRows=cart.map(({product:p,qty},idx)=>{
-    const imgCell=p.imageUrl
+  // ── Linhas da tabela de itens (usa overrideTotal quando presente) ──
+  const itemRows=cart.map((item,idx)=>{
+    const p = item.product;
+    const qty = item.qty;
+    const lt = (typeof item.overrideTotal === 'number') ? item.overrideTotal : p.price*qty;
+    const imgCell = p.imageUrl
       ?`<img src="${p.imageUrl}" style="width:130px;height:130px;object-fit:cover;display:block;border-radius:4px" alt="${p.name}">`
       :`<div style="width:130px;height:130px;background:#f0f0f0;display:flex;align-items:center;justify-content:center;font-size:3.5rem;border-radius:4px">${p.emoji||"📦"}</div>`;
     return`<tr style="border-top:1px solid #bbb">
-      <td style="padding:.6rem;text-align:center;vertical-align:middle;width:32px;font-size:.85rem;font-weight:600">${idx+1}</td>
-      <td style="padding:.6rem;text-align:center;vertical-align:middle;width:140px">${imgCell}</td>
-      <td style="padding:.6rem .75rem;vertical-align:top;font-size:.82rem">
+      <td style="padding:.6rem;text-align:center;vertical-align:middle;width:32px;font-size:.85rem;font-weight:600;border-right:1px solid #bbb">${idx+1}</td>
+      <td style="padding:.6rem;text-align:center;vertical-align:middle;width:140px;border-right:1px solid #bbb">${imgCell}</td>
+      <td style="padding:.6rem .75rem;vertical-align:top;font-size:.82rem;border-right:1px solid #bbb">
         <div style="font-weight:700;font-size:.88rem;margin-bottom:.2rem">${p.code}</div>
         <div style="font-weight:700;font-size:.88rem;margin-bottom:.35rem">${p.name}</div>
         <div style="font-style:italic;line-height:1.55">${p.description}</div>
       </td>
-      <td style="padding:.6rem;text-align:center;vertical-align:middle;font-weight:700;width:50px">${qty}</td>
-      <td style="padding:.6rem;text-align:right;vertical-align:middle;font-weight:600;width:80px">${Number(p.price).toFixed(2).replace(".",",")}</td>
-      <td style="padding:.6rem;text-align:right;vertical-align:middle;font-weight:700;width:85px">${(p.price*qty).toFixed(2).replace(".",",")}</td>
+      <td style="padding:.6rem;text-align:center;vertical-align:middle;font-weight:700;width:50px;border-right:1px solid #bbb">${qty}</td>
+      <td style="padding:.6rem;text-align:right;vertical-align:middle;font-weight:600;width:80px;border-right:1px solid #bbb">${Number(p.price).toFixed(2).replace(".",",")}</td>
+      <td style="padding:.6rem;text-align:right;vertical-align:middle;font-weight:700;width:85px">${lt.toFixed(2).replace(".",",")}</td>
     </tr>`;
   }).join("");
 
