@@ -20,6 +20,7 @@
   </div>
   <div class="nav-actions">
     <button id="btn-settings" class="btn btn-ghost" title="Configurações da empresa">⚙️</button>
+    <button id="btn-history" class="btn btn-ghost" title="Histórico de pedidos">📜 Histórico</button>
     <button id="btn-admin" class="btn btn-ghost hidden" title="Painel admin">👤 Admin</button>
     <button id="btn-login" class="btn btn-outline">Entrar</button>
     <button id="btn-clients" class="btn btn-outline">Clientes</button>
@@ -402,6 +403,37 @@
 
 <!-- ── Toasts ── -->
 <div class="toast-wrap" id="toasts"></div>
+
+<!-- ══ MODAL Histórico de Pedidos ════════════════════════════════════ -->
+<div class="backdrop" id="modal-history">
+  <div class="modal" style="max-width:720px">
+    <div class="modal-hd">
+      <h2>📜 Histórico de pedidos</h2>
+      <button class="modal-x" onclick="closeModal('modal-history')">✕</button>
+    </div>
+    <div class="modal-bd">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem">
+        <div style="font-size:.92rem;color:var(--muted)">Últimos pedidos (máx. 50)</div>
+        <div>
+          <button class="btn btn-ghost" id="history-clear-btn">Limpar tudo</button>
+        </div>
+      </div>
+      <div id="history-list" style="min-height:120px">
+        <div style="text-align:center;padding:2rem;color:var(--hint);font-size:.875rem">Nenhum pedido salvo</div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:0.5rem">
+        <div style="font-size:.85rem;color:var(--muted)" id="history-pager-info">Página 0</div>
+        <div style="display:flex;gap:.5rem">
+          <button class="btn btn-ghost" id="history-prev">Anterior</button>
+          <button class="btn btn-ghost" id="history-next">Próxima</button>
+        </div>
+      </div>
+    </div>
+    <div class="modal-ft">
+      <button class="btn btn-outline" onclick="closeModal('modal-history')">Fechar</button>
+    </div>
+  </div>
+</div>
 
 <script src="script.js"></script>
 

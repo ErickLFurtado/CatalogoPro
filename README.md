@@ -62,6 +62,17 @@ Testes manuais rápidos
   - Para editar quantidade: clique no número da quantidade; um input numérico aparecerá; digite a quantidade desejada e confirme.
 - Gere a proposta/PDF: clique em "Imprimir / Salvar PDF". Verifique colunas e valores.
 
+Persistência do histórico (Firestore)
+- Quando o usuário estiver autenticado, o histórico de pedidos gerado ao salvar/gerar um PDF é persistido na coleção `orders` do Firestore, com o campo `userId` igual ao UID do usuário e `createdAt` contendo o timestamp do servidor.
+- O modal `Histórico` exibe os pedidos paginados (10 por página) e permite visualizar/imprimir/excluir registros. Se o usuário não estiver autenticado, o histórico cai de volta para `localStorage` (chave `orderHistoryV1`).
+- Para testar a persistência no Firestore:
+  1. Faça login no app com uma conta aprovada (ou crie uma via formulário de registro e aprove pelo admin). O UID aparece no console do Firebase quando a conta é usada.
+  2. Adicione itens ao carrinho, selecione um cliente e gere a proposta/PDF — isso cria um documento em `orders` para o usuário autenticado.
+  3. Abra o modal `Histórico` para ver a lista paginada; use `Próxima`/`Anterior` para navegar.
+  4. No Firebase Console, abra Firestore → Coleções → `orders` para inspecionar os documentos gerados.
+  5. Se o console pedir a criação de um índice para a consulta (filtro por `userId` + ordenação por `createdAt`), siga o link sugerido pelo Firebase Console para criar o índice.
+
+
 Formato de entrada aceito pelo override
 - O input aceita formatos como `12,34`, `12.34`, `R$ 12,34`.
 - Internamente é convertido para número com `parseCurrency()` que lida com milhares e decimais.
