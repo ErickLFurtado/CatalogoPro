@@ -65,6 +65,17 @@ service cloud.firestore {
       allow delete: if isAuthenticated() && isOwner(resource.data);
     }
 
+    // -- Orders (Histórico de pedidos) --
+    // Somente o dono pode criar, ler, atualizar ou deletar seus próprios pedidos.
+    // Consultas (list) devem filtrar por userId para evitar exposição de outros usuários.
+    match /orders/{orderId} {
+      allow list:   if isAuthenticated() && request.query.where('userId', '==', request.auth.uid);
+      allow get:    if isAuthenticated() && isOwner(resource.data);
+      allow create: if isAuthenticated() && isOwner(request.resource.data);
+      allow update: if isAuthenticated() && isOwner(resource.data);
+      allow delete: if isAuthenticated() && isOwner(resource.data);
+    }
+
     // -- Usuarios --
     match /usuarios/{userId} {
       allow get:    if isAuthenticated() && (request.auth.uid == userId || isAdmin());
