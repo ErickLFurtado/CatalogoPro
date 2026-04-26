@@ -105,4 +105,4 @@ Se precisar, eu posso:
 - Persistir overrides no backend/Firestore — diga qual método prefere (salvar junto ao pedido/proposta).
 
 ---
-Feito por equipe de desenvolvimento — se quiser, ajusto o README com informações de deploy (Firebase hosting, regras, CI/CD) ou com instruções para Windows/Mac específicas.
+Feito por equipe de desenvolvimento 
