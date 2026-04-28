@@ -25,6 +25,34 @@ const DB={
   listUsuarios: async()=>{await fbInit();const{collection,getDocs,query,orderBy}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");return(await getDocs(query(collection(_db,"usuarios"),orderBy("createdAt","desc")))).docs.map(d=>({id:d.id,...d.data()}))},
   saveUsuario:  async(uid,data)=>{await fbInit();const{doc,setDoc,serverTimestamp}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");await setDoc(doc(_db,"usuarios",uid),{...data,createdAt:serverTimestamp()})},
   updateUsuario:async(uid,data)=>{await fbInit();const{doc,updateDoc}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");await updateDoc(doc(_db,"usuarios",uid),data)},
+  // Orders persistence
+  saveOrder: async(order)=>{
+    if(!_currentUid) throw new Error('not-authenticated');
+    await fbInit();
+    const { collection, addDoc, serverTimestamp } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
+    const docRef = await addDoc(collection(_db,'orders'),{...order,userId:_currentUid,createdAt:serverTimestamp()});
+    return { id: docRef.id };
+  },
+  listOrdersPage: async({pageSize=10, startAfterDoc=null}={})=>{
+    await fbInit();
+    const { collection, query, where, orderBy, limit, getDocs, startAfter } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
+    let q;
+    const col = collection(_db,'orders');
+    if(startAfterDoc){ q = query(col, where('userId','==',_currentUid), orderBy('createdAt','desc'), startAfter(startAfterDoc), limit(pageSize)); }
+    else { q = query(col, where('userId','==',_currentUid), orderBy('createdAt','desc'), limit(pageSize)); }
+    const snap = await getDocs(q);
+    const docs = []; snap.forEach(d=>docs.push({ id:d.id, ...d.data() }));
+    const lastDoc = snap.docs.length? snap.docs[snap.docs.length-1] : null;
+    return { orders: docs, lastDoc };
+  },
+  deleteOrderById: async(id)=>{ await fbInit(); const{doc,deleteDoc}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js"); await deleteDoc(doc(_db,'orders',id)); },
+  clearOrdersForUser: async()=>{
+    await fbInit(); const { collection, query, where, getDocs, deleteDoc } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
+    const q = query(collection(_db,'orders'), where('userId','==',_currentUid));
+    const snap = await getDocs(q);
+    const promises = snap.docs.map(d=>deleteDoc(d.ref));
+    await Promise.all(promises);
+  },
 };
 
 // ══════════════════════════════════════════════════════════════
@@ -80,6 +108,228 @@ function openModal(id){document.getElementById(id).classList.add("open");documen
 function closeModal(id){document.getElementById(id).classList.remove("open");document.body.style.overflow=""}
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){["modal-reg","modal-clients","modal-client-form","modal-register","modal-admin"].forEach(closeModal);closeCart();if(authToken)closeModal("modal-login");}});
 document.querySelectorAll(".backdrop").forEach(b=>{b.addEventListener("click",e=>{if(e.target===b)closeModal(b.id)})});
+ 
+// ═════════════════════════════════════════════════════════════════════=
+//  ORDER HISTORY (client-side, up to 50 pedidos)
+//  Stored in localStorage under key `orderHistoryV1` as an array (most-recent-first)
+// ═════════════════════════════════════════════════════════════════════=
+const ORDER_HISTORY_KEY = 'orderHistoryV1';
+
+function getOrderHistory(){
+  try{
+    const s = localStorage.getItem(ORDER_HISTORY_KEY);
+    return s? JSON.parse(s) : [];
+  }catch(e){ console.error('getOrderHistory error',e); return []; }
+}
+
+function saveOrderToHistory(order){
+  if(!order) return;
+  // If authenticated, persist to Firestore; otherwise fallback to localStorage
+  if(_currentUid){
+    DB.saveOrder(order).then(res=>{
+      // optionally annotate order id
+      try{ order.id = res.id; }catch(_){}
+    }).catch(err=>{
+      console.error('saveOrderToHistory firestore error',err);
+      // fallback to local storage
+      try{ const hist = getOrderHistory(); hist.unshift(order); if(hist.length>50) hist.length=50; localStorage.setItem(ORDER_HISTORY_KEY, JSON.stringify(hist)); }catch(e){console.error(e)}
+    });
+    return;
+  }
+  try{
+    const hist = getOrderHistory();
+    hist.unshift(order);
+    if(hist.length>50) hist.length = 50; // keep newest 50
+    localStorage.setItem(ORDER_HISTORY_KEY, JSON.stringify(hist));
+  }catch(e){ console.error('saveOrderToHistory error',e); }
+}
+
+function clearOrderHistory(){ localStorage.removeItem(ORDER_HISTORY_KEY); }
+
+function buildOrderObject(){
+  const cfg = typeof loadCfg === 'function' ? loadCfg() : {};
+  return {
+    id: 'ORD-'+Date.now(),
+    createdAt: (new Date()).toISOString(),
+    proposalNumber: cfg.proposalCount || null,
+    client: selectedClient?{ id:selectedClient.id, name:selectedClient.name, contact:selectedClient.contact, doc:selectedClient.doc, phone:selectedClient.phone, email:selectedClient.email, address:selectedClient.address } : null,
+    items: cart.map(i=>({ productId: i.product && i.product.id || null, name: i.product && i.product.name || '', qty: i.qty, price: i.product && i.product.price || 0, overrideTotal: (typeof i.overrideTotal === 'number')? i.overrideTotal : null, imageUrl: i.product && i.product.imageUrl || null })),
+    total: typeof cartTotal === 'function' ? cartTotal() : null,
+    totalQty: typeof cartQty === 'function' ? cartQty() : null,
+    cfg: { company: cfg.company||null, seller: cfg.seller||null, validity: cfg.validity||null },
+  };
+}
+
+// ═════════════════════════════════════════════════════════════════════=
+//  ORDER HISTORY UI helpers
+// ═════════════════════════════════════════════════════════════════════=
+function openHistoryModal(){
+  renderOrderHistory();
+  openModal('modal-history');
+}
+
+function renderOrderHistory(){
+  const el = document.getElementById('history-list');
+  if(!el) return;
+  // If authenticated, use Firestore paginated listing
+  if(_currentUid){
+    historyCurrentPage = 0;
+    historyCursors = [null];
+    fetchOrdersPage(0);
+    return;
+  }
+  const hist = getOrderHistory();
+  if(!hist.length){ el.innerHTML = '<div style="text-align:center;padding:2rem;color:var(--hint);font-size:.875rem">Nenhum pedido salvo</div>'; return; }
+  const rows = hist.map(o=>{
+    const date = new Date(o.createdAt).toLocaleString('pt-BR');
+    const client = o.client && o.client.name ? o.client.name : '—';
+    const total = typeof o.total === 'number' ? fmtPrice(o.total) : (o.total||'—');
+    return `
+      <div class="history-row" data-id="${o.id}" style="display:flex;gap:.6rem;align-items:center;padding:.6rem;border-bottom:1px solid var(--border)">
+        <div style="flex:0 0 36px;font-weight:700;color:var(--muted)">${(hist.indexOf(o)+1)}</div>
+        <div style="flex:1">
+          <div style="font-weight:700">${o.proposalNumber?('Proposta Nº '+o.proposalNumber):'Pedido'}</div>
+          <div style="font-size:.85rem;color:var(--muted)">${client} • ${date}</div>
+        </div>
+        <div style="flex:0 0 120px;text-align:right;font-weight:700">${total}</div>
+        <div style="flex:0 0 200px;display:flex;gap:.5rem;justify-content:flex-end">
+          <button class="btn btn-ghost" onclick="(function(id){generatePDFFromOrder(id)})('${o.id}')">Visualizar / Imprimir</button>
+          <button class="btn btn-outline" onclick="(function(id){deleteOrderFromHistory(id)})('${o.id}')">Excluir</button>
+        </div>
+      </div>`;
+  }).join('');
+  el.innerHTML = rows;
+}
+
+// Pagination state for Firestore-backed history
+let historyPageSize = 10;
+let historyCursors = [null]; // startAfter cursors per page (DocumentSnapshot or null)
+let historyLastDocs = []; // store last docs per fetched page
+let historyCurrentPage = 0;
+let historyCurrentOrders = [];
+
+async function fetchOrdersPage(pageIndex){
+  const el = document.getElementById('history-list');
+  const info = document.getElementById('history-pager-info');
+  const prevBtn = document.getElementById('history-prev');
+  const nextBtn = document.getElementById('history-next');
+  if(!el) return;
+  el.innerHTML = '<div style="text-align:center;padding:1.25rem;color:var(--muted)">Carregando…</div>';
+  try{
+    const startAfterDoc = historyCursors[pageIndex] || null;
+    const res = await DB.listOrdersPage({ pageSize: historyPageSize, startAfterDoc });
+    const orders = res.orders || [];
+    historyCurrentOrders = orders;
+    historyLastDocs[pageIndex] = res.lastDoc || null;
+    // Prepare cursor for next page
+    if(orders.length === historyPageSize){
+      // ensure next cursor stored
+      historyCursors[pageIndex+1] = historyLastDocs[pageIndex];
+    } else {
+      historyCursors[pageIndex+1] = null;
+    }
+    // render rows
+    if(!orders.length){ el.innerHTML = '<div style="text-align:center;padding:2rem;color:var(--hint);font-size:.875rem">Nenhum pedido salvo</div>'; }
+    else{
+      const rows = orders.map((o, idx)=>{
+        const date = o.createdAt && o.createdAt.toDate ? o.createdAt.toDate().toLocaleString('pt-BR') : (o.createdAt? new Date(o.createdAt).toLocaleString('pt-BR') : '—');
+        const client = o.client && o.client.name ? o.client.name : '—';
+        const total = typeof o.total === 'number' ? fmtPrice(o.total) : (o.total||'—');
+        return `
+          <div class="history-row" data-id="${o.id}" style="display:flex;gap:.6rem;align-items:center;padding:.6rem;border-bottom:1px solid var(--border)">
+            <div style="flex:0 0 36px;font-weight:700;color:var(--muted)">${pageIndex*historyPageSize + idx + 1}</div>
+            <div style="flex:1">
+              <div style="font-weight:700">${o.proposalNumber?('Proposta Nº '+o.proposalNumber):'Pedido'}</div>
+              <div style="font-size:.85rem;color:var(--muted)">${client} • ${date}</div>
+            </div>
+            <div style="flex:0 0 120px;text-align:right;font-weight:700">${total}</div>
+            <div style="flex:0 0 200px;display:flex;gap:.5rem;justify-content:flex-end">
+              <button class="btn btn-ghost" onclick="(function(id){generatePDFFromOrder(id)})('${o.id}')">Visualizar / Imprimir</button>
+              <button class="btn btn-outline" onclick="(function(id){deleteOrderFromHistory(id)})('${o.id}')">Excluir</button>
+            </div>
+          </div>`;
+      }).join('');
+      el.innerHTML = rows;
+    }
+    historyCurrentPage = pageIndex;
+    if(info) info.textContent = `Página ${historyCurrentPage+1}`;
+    if(prevBtn) prevBtn.disabled = (historyCurrentPage===0);
+    if(nextBtn) nextBtn.disabled = !(historyCursors[historyCurrentPage+1]);
+  }catch(err){
+    console.error('fetchOrdersPage error',err);
+    el.innerHTML = '<div style="text-align:center;padding:2rem;color:var(--danger);font-size:.875rem">Erro ao carregar histórico</div>';
+  }
+}
+
+function historyNext(){ if(historyCursors[historyCurrentPage+1]) fetchOrdersPage(historyCurrentPage+1); }
+function historyPrev(){ if(historyCurrentPage>0) fetchOrdersPage(historyCurrentPage-1); }
+
+function deleteOrderFromHistory(id){
+  try{
+    if(_currentUid){
+      DB.deleteOrderById(id).then(()=>{ fetchOrdersPage(historyCurrentPage); }).catch(err=>{ console.error(err); toast('Erro ao excluir pedido','err'); });
+      return;
+    }
+    const hist = getOrderHistory().filter(h=>h.id!==id);
+    localStorage.setItem(ORDER_HISTORY_KEY, JSON.stringify(hist));
+    renderOrderHistory();
+  }catch(e){ console.error(e); }
+}
+
+function generatePDFFromOrder(orderId){
+  let order = null;
+  if(_currentUid){
+    order = historyCurrentOrders.find(h=>h.id===orderId) || null;
+    if(!order){
+      // attempt to fetch directly from firestore
+      try{
+        // lazy fetch
+        (async ()=>{
+          await fbInit();
+          const { doc, getDoc } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
+          const d = await getDoc(doc(_db,'orders',orderId));
+          if(d.exists()){ generatePDFFromOrderRender({ id:d.id, ...d.data() }); }
+          else toast('Pedido não encontrado','err');
+        })();
+      }catch(e){ console.error(e); toast('Erro ao recuperar pedido','err'); }
+      return;
+    }
+  } else {
+    const hist = getOrderHistory();
+    order = hist.find(h=>h.id===orderId);
+    if(!order) { toast('Pedido não encontrado','err'); return; }
+  }
+  // Build a simple printable HTML from order object
+  const now = new Date(order.createdAt && order.createdAt.toDate ? order.createdAt.toDate() : (order.createdAt? new Date(order.createdAt) : Date.now()));
+  const fmtD = d=> new Date(d).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric'});
+  const companyHtml = '';
+  const itemRows = (order.items||[]).map((item,idx)=>{
+    const price = typeof item.price==='number'? fmtPrice(item.price) : item.price||'—';
+    const lineTotal = (typeof item.overrideTotal==='number')? fmtPrice(item.overrideTotal) : fmtPrice((item.qty||0)*(item.price||0));
+    const imgCell = item.imageUrl?`<img src="${item.imageUrl}" style="width:100px;height:100px;object-fit:cover;border-radius:4px">`:'<div style="width:100px;height:100px;background:#f0f0f0;display:flex;align-items:center;justify-content:center">📦</div>';
+    return `<tr style="border-top:1px solid #bbb"><td style="padding:.6rem;text-align:center;width:32px">${idx+1}</td><td style="padding:.6rem;text-align:center;width:120px">${imgCell}</td><td style="padding:.6rem">${item.name}</td><td style="padding:.6rem;text-align:center;width:50px">${item.qty}</td><td style="padding:.6rem;text-align:right;width:80px">${price}</td><td style="padding:.6rem;text-align:right;width:85px">${lineTotal}</td></tr>`;
+  }).join('');
+
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Pedido ${order.proposalNumber||order.id}</title><style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,Helvetica,sans-serif;color:#000;padding:12px}table{width:100%;border-collapse:collapse}thead th{background:#f0f0f0;padding:.5rem;border-right:1px solid #bbb}td,th{font-size:.86rem}</style></head><body><div style="max-width:820px;margin:0 auto"><h2>Pedido ${order.proposalNumber?('Proposta Nº '+order.proposalNumber):''}</h2><div style="margin:.5rem 0 1rem">Cliente: <strong>${order.client?order.client.name:'—'}</strong></div><table><thead><tr><th></th><th>Imagem</th><th>Descrição</th><th>Qtd.</th><th>Preço un.</th><th>Preço total</th></tr></thead><tbody>${itemRows}</tbody></table><div style="margin-top:1rem;text-align:right;font-weight:700">Total: ${typeof order.total==='number'?fmtPrice(order.total):order.total||'—'}</div><div style="margin-top:1.5rem;font-size:.85rem;color:#666">Gerado em: ${fmtD(now)}</div><div style="margin-top:1rem"><button onclick="window.print()">Imprimir / Salvar PDF</button></div></div></body></html>`;
+  generatePDFFromOrderRender(order, html);
+}
+
+function generatePDFFromOrderRender(order, html){
+  const w = window.open('','_blank','width=980,height=760'); w.document.write(html); w.document.close(); w.focus(); setTimeout(()=>w.print(),600);
+}
+
+// Wire history button and clear handler (elements exist since script loaded at end)
+try{
+  const hb = document.getElementById('btn-history'); if(hb) hb.onclick = openHistoryModal;
+  const hc = document.getElementById('history-clear-btn'); if(hc) hc.onclick = ()=>{
+    if(!confirm('Limpar todo o histórico de pedidos?')) return;
+    if(_currentUid){
+      DB.clearOrdersForUser().then(()=>{ fetchOrdersPage(0); toast('Histórico limpo','ok'); }).catch(err=>{ console.error(err); toast('Erro ao limpar histórico','err'); });
+    } else { clearOrderHistory(); renderOrderHistory(); toast('Histórico local limpo','ok'); }
+  };
+  const hp = document.getElementById('history-prev'); if(hp) hp.onclick = historyPrev;
+  const hn = document.getElementById('history-next'); if(hn) hn.onclick = historyNext;
+}catch(e){/* ignore */}
 
 // ══════════════════════════════════════════════════════════════
 //  AUTH / LOGIN
@@ -741,6 +991,13 @@ function generatePDF(){
   // increment proposal number
   cfg.proposalCount=(cfg.proposalCount||148)+1;
   saveCfg(cfg);
+  // Save order metadata to history (keeps most recent 50)
+  try{
+    const order = buildOrderObject();
+    // ensure proposalNumber is current
+    order.proposalNumber = cfg.proposalCount;
+    saveOrderToHistory(order);
+  }catch(e){ console.error('error saving order to history',e); }
 
   const c=selectedClient;
   const total=cartTotal();
