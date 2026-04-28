@@ -16,6 +16,7 @@ async function fbInit(){if(_db)return;const{initializeApp}=await import("https:/
 const DB={
   listProd: async()=>{await fbInit();const{collection,getDocs,query,orderBy,where}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");const prods=(await getDocs(query(collection(_db,"produtos"),where("userId","==",_currentUid),orderBy("createdAt","desc")))).docs.map(d=>({id:d.id,...d.data()}));const imgSnap=await getDocs(query(collection(_db,"img"),where("userId","==",_currentUid)));const imgs={};imgSnap.forEach(d=>imgs[d.id]=d.data().base64);return prods.map(p=>({...p,imageUrl:imgs[p.id]||null}))},
   saveProd: async(d)=>{await fbInit();const{collection,addDoc,getDocs,doc,setDoc,serverTimestamp,query,where}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");const s=await getDocs(query(collection(_db,"produtos"),where("userId","==",_currentUid)));const code="PRD-"+String(s.size+1).padStart(3,"0");const{imageBase64,...prodData}=d;const ref=await addDoc(collection(_db,"produtos"),{...prodData,code,userId:_currentUid,createdAt:serverTimestamp()});if(imageBase64){await setDoc(doc(_db,"img",ref.id),{base64:imageBase64,userId:_currentUid})}return{id:ref.id,code,...prodData,imageUrl:imageBase64||null}},
+  updateProd: async(id,d)=>{await fbInit();const{doc,setDoc,serverTimestamp}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");const {imageBase64,...prodData}=d;await setDoc(doc(_db,"produtos",id),{...prodData,updatedAt:serverTimestamp()},{merge:true});if(imageBase64){const {doc:setDocRef}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");await setDoc(doc(_db,"img",id),{base64:imageBase64,userId:_currentUid})}return {id,...prodData};},
   delProd:  async(id)=>{await fbInit();const{doc,deleteDoc}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");await deleteDoc(doc(_db,"produtos",id));try{await deleteDoc(doc(_db,"img",id))}catch(_){}},
   upload:   async(file)=>new Promise((res,rej)=>{const r=new FileReader();r.onload=e=>res({base64:e.target.result});r.onerror=rej;r.readAsDataURL(file)}),
   listCli:  async()=>{await fbInit();const{collection,getDocs,query,orderBy,where}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");return(await getDocs(query(collection(_db,"clientes"),where("userId","==",_currentUid),orderBy("name")))).docs.map(d=>({id:d.id,...d.data()}))},
@@ -33,6 +34,12 @@ const DB={
     const docRef = await addDoc(collection(_db,'orders'),{...order,userId:_currentUid,createdAt:serverTimestamp()});
     return { id: docRef.id };
   },
+  updateOrder: async(orderId, order)=>{
+    if(!_currentUid) throw new Error('not-authenticated');
+    await fbInit();
+    const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
+    await setDoc(doc(_db,'orders',orderId),{...order,userId:_currentUid},{merge:true});
+  },
   listOrdersPage: async({pageSize=10, startAfterDoc=null}={})=>{
     await fbInit();
     const { collection, query, where, orderBy, limit, getDocs, startAfter } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
@@ -40,10 +47,30 @@ const DB={
     const col = collection(_db,'orders');
     if(startAfterDoc){ q = query(col, where('userId','==',_currentUid), orderBy('createdAt','desc'), startAfter(startAfterDoc), limit(pageSize)); }
     else { q = query(col, where('userId','==',_currentUid), orderBy('createdAt','desc'), limit(pageSize)); }
-    const snap = await getDocs(q);
-    const docs = []; snap.forEach(d=>docs.push({ id:d.id, ...d.data() }));
-    const lastDoc = snap.docs.length? snap.docs[snap.docs.length-1] : null;
-    return { orders: docs, lastDoc };
+    try{
+      const snap = await getDocs(q);
+      const docs = []; snap.forEach(d=>docs.push({ id:d.id, ...d.data() }));
+      const lastDoc = snap.docs.length? snap.docs[snap.docs.length-1] : null;
+      return { orders: docs, lastDoc };
+    }catch(err){
+      // Firestore requires a composite index for this query in some projects.
+      // Fallback: perform a simple where() query and sort client-side (non-paginable).
+      console.warn('listOrdersPage query error, falling back to client-side sort',err);
+      try{
+        const snap2 = await getDocs(query(col, where('userId','==',_currentUid), limit(pageSize)));
+        const docs = [];
+        snap2.forEach(d=>docs.push({ id:d.id, ...d.data() }));
+        // sort by createdAt (timestamps may be Firestore Timestamp or ISO strings)
+        docs.sort((a,b)=>{
+          const ta = a.createdAt && a.createdAt.toDate ? a.createdAt.toDate().getTime() : (a.createdAt? new Date(a.createdAt).getTime() : 0);
+          const tb = b.createdAt && b.createdAt.toDate ? b.createdAt.toDate().getTime() : (b.createdAt? new Date(b.createdAt).getTime() : 0);
+          return tb - ta;
+        });
+        return { orders: docs, lastDoc: null };
+      }catch(e){
+        throw err; // rethrow original
+      }
+    }
   },
   deleteOrderById: async(id)=>{ await fbInit(); const{doc,deleteDoc}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js"); await deleteDoc(doc(_db,'orders',id)); },
   clearOrdersForUser: async()=>{
@@ -62,6 +89,7 @@ let all=[],filtered=[],cart=[],clients=[],selectedClient=null;
 let uploadFile=null,selEmoji="📦";
 let userRole=null,_registering=false,_currentUid=null;
 let _adminUsers=[],_adminTab='pendente';
+let _editingOrderId = null;
 const EMOJIS=["📦","🪑","🖥","⌨️","🎧","📷","🖱","🔌","💾","💡","🗄","🔧","📱","🖨","📺","🛋","🪴","🔑","🧰","🎒"];
 
 // ══════════════════════════════════════════════════════════════
@@ -192,7 +220,8 @@ function renderOrderHistory(){
           <div style="font-size:.85rem;color:var(--muted)">${client} • ${date}</div>
         </div>
         <div style="flex:0 0 120px;text-align:right;font-weight:700">${total}</div>
-        <div style="flex:0 0 200px;display:flex;gap:.5rem;justify-content:flex-end">
+          <div style="flex:0 0 200px;display:flex;gap:.5rem;justify-content:flex-end">
+          <button class="btn btn-ghost" onclick="(function(id){editOrderFromHistory(id)})('${o.id}')">Editar</button>
           <button class="btn btn-ghost" onclick="(function(id){generatePDFFromOrder(id)})('${o.id}')">Visualizar / Imprimir</button>
           <button class="btn btn-outline" onclick="(function(id){deleteOrderFromHistory(id)})('${o.id}')">Excluir</button>
         </div>
@@ -244,6 +273,7 @@ async function fetchOrdersPage(pageIndex){
             </div>
             <div style="flex:0 0 120px;text-align:right;font-weight:700">${total}</div>
             <div style="flex:0 0 200px;display:flex;gap:.5rem;justify-content:flex-end">
+              <button class="btn btn-ghost" onclick="(function(id){editOrderFromHistory(id)})('${o.id}')">Editar</button>
               <button class="btn btn-ghost" onclick="(function(id){generatePDFFromOrder(id)})('${o.id}')">Visualizar / Imprimir</button>
               <button class="btn btn-outline" onclick="(function(id){deleteOrderFromHistory(id)})('${o.id}')">Excluir</button>
             </div>
@@ -312,6 +342,77 @@ function generatePDFFromOrder(orderId){
 
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Pedido ${order.proposalNumber||order.id}</title><style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,Helvetica,sans-serif;color:#000;padding:12px}table{width:100%;border-collapse:collapse}thead th{background:#f0f0f0;padding:.5rem;border-right:1px solid #bbb}td,th{font-size:.86rem}</style></head><body><div style="max-width:820px;margin:0 auto"><h2>Pedido ${order.proposalNumber?('Proposta Nº '+order.proposalNumber):''}</h2><div style="margin:.5rem 0 1rem">Cliente: <strong>${order.client?order.client.name:'—'}</strong></div><table><thead><tr><th></th><th>Imagem</th><th>Descrição</th><th>Qtd.</th><th>Preço un.</th><th>Preço total</th></tr></thead><tbody>${itemRows}</tbody></table><div style="margin-top:1rem;text-align:right;font-weight:700">Total: ${typeof order.total==='number'?fmtPrice(order.total):order.total||'—'}</div><div style="margin-top:1.5rem;font-size:.85rem;color:#666">Gerado em: ${fmtD(now)}</div><div style="margin-top:1rem"><button onclick="window.print()">Imprimir / Salvar PDF</button></div></div></body></html>`;
   generatePDFFromOrderRender(order, html);
+}
+
+// Load an order object (from local history or Firestore) and return it
+async function loadOrderObject(orderId){
+  if(_currentUid){
+    // try current page cache first
+    let order = historyCurrentOrders.find(h=>h.id===orderId) || null;
+    if(order) return order;
+    // fetch directly
+    try{
+      await fbInit();
+      const { doc, getDoc } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
+      const d = await getDoc(doc(_db,'orders',orderId));
+      if(d.exists()) return { id:d.id, ...d.data() };
+      return null;
+    }catch(e){ console.error('loadOrderObject firestore fetch error',e); return null; }
+  } else {
+    const hist = getOrderHistory();
+    return hist.find(h=>h.id===orderId) || null;
+  }
+}
+
+// Edit order from history: load into cart for manual edits before printing
+async function editOrderFromHistory(orderId){
+  try{
+    const order = await loadOrderObject(orderId);
+    if(!order){ toast('Pedido não encontrado','err'); return; }
+    // Map order items to cart items
+    cart = (order.items||[]).map(it=>{
+      const prod = all.find(p=>p.id===it.productId) || { id: it.productId || null, name: it.name || '', price: (typeof it.price==='number'?it.price: (parseFloat(it.price)||0)), imageUrl: it.imageUrl||null, code: '' };
+      const item = { product: prod, qty: Number(it.qty)||1 };
+      if(typeof it.overrideTotal==='number') item.overrideTotal = it.overrideTotal;
+      return item;
+    });
+    // Set selected client if available
+    if(order.client && order.client.id){
+      const c = clients.find(x=>x.id===order.client.id);
+      if(c) setSelectedClient(c);
+      else { selectedClient = order.client; updateClientDropdown(); }
+    } else if(order.client){ selectedClient = order.client; updateClientDropdown(); }
+    updateCartUI(); updateCardStates();
+    closeModal('modal-history');
+    openCart();
+    _editingOrderId = orderId;
+    toast('Pedido carregado para edição','ok');
+  }catch(e){ console.error('editOrderFromHistory error',e); toast('Erro ao carregar pedido','err'); }
+}
+
+// Update the currently edited order with the current cart state
+async function updateOrderFromCart(){
+  if(!_editingOrderId){ toast('Nenhum pedido em edição','err'); return; }
+  const order = buildOrderObject();
+  // preserve original id
+  order.id = _editingOrderId;
+  try{
+    if(_currentUid){
+      await DB.updateOrder(_editingOrderId, order);
+      // refresh current page
+      fetchOrdersPage(historyCurrentPage);
+      toast('Pedido atualizado no servidor','ok');
+    } else {
+      // update localStorage history
+      const hist = getOrderHistory();
+      const idx = hist.findIndex(h=>h.id===_editingOrderId);
+      if(idx>=0){ hist[idx] = order; localStorage.setItem(ORDER_HISTORY_KEY, JSON.stringify(hist)); }
+      renderOrderHistory();
+      toast('Pedido atualizado no histórico local','ok');
+    }
+    _editingOrderId = null;
+    updateCartUI();
+  }catch(e){ console.error('updateOrderFromCart error',e); toast('Erro ao atualizar pedido','err'); }
 }
 
 function generatePDFFromOrderRender(order, html){
@@ -714,6 +815,17 @@ function updateCartUI(){
     document.getElementById("cart-summary").innerHTML=
       cart.map(i=>`<div class="cart-summary-row"><span>${i.product.name} ×${i.qty}</span><span>${fmtPrice(lineTotal(i))}</span></div>`).join("")+`
       <div class="cart-summary-row total"><span>Total</span><span>${fmtPrice(total)}</span></div>`;
+    // ensure cart footer actions reflect edit state
+    const actions = document.querySelector('#cart-ft .cart-ft-actions');
+    if(actions){
+      // build inner content: no-client warn + update button (if editing) + generate PDF
+      const noClientHtml = `<div class="no-client-warn ${selectedClient? 'hidden':''}" id="no-client-warn">⚠️ Selecione um cliente para gerar o PDF</div>`;
+      const updateBtnHtml = _editingOrderId ? `<button class="btn btn-primary" id="btn-update-order">Atualizar pedido</button>` : '';
+      const pdfBtnHtml = `<button class="btn btn-success btn-lg" id="btn-generate-pdf">Gerar PDF da lista</button>`;
+      actions.innerHTML = noClientHtml + updateBtnHtml + pdfBtnHtml;
+      const btnPdf = document.getElementById('btn-generate-pdf'); if(btnPdf) btnPdf.onclick = generatePDF;
+      const btnUpdate = document.getElementById('btn-update-order'); if(btnUpdate) btnUpdate.onclick = updateOrderFromCart;
+    }
   }
   updateCartWarn();
   if(document.getElementById("cart-backdrop").classList.contains("open"))renderCartItems();
@@ -739,13 +851,20 @@ function renderCartItems(){
         </div>
       </div>
       <div class="ci-controls">
-        <button class="ci-qty-btn remove" data-id="${p.id}" data-d="-1">−</button>
-        <span class="ci-qty" data-id="${p.id}">${qty}</span>
-        <button class="ci-qty-btn" data-id="${p.id}" data-d="1">+</button>
+        <button class="ci-edit" data-id="${p.id}" title="Editar">✎</button>
+        <button class="ci-del" data-id="${p.id}" title="Remover">🗑</button>
+        <div class="qty-wrap">
+          <button class="ci-qty-btn remove" data-id="${p.id}" data-d="-1">−</button>
+          <span class="ci-qty" data-id="${p.id}">${qty}</span>
+          <button class="ci-qty-btn" data-id="${p.id}" data-d="1">+</button>
+        </div>
       </div>
     </div>`;
   }).join("");
   list.querySelectorAll(".ci-qty-btn").forEach(b=>b.onclick=()=>changeQty(b.dataset.id,Number(b.dataset.d)));
+  // edit / delete handlers
+  list.querySelectorAll('.ci-edit').forEach(b=>b.onclick=(e)=>{e.stopPropagation(); openEditModal(b.dataset.id)});
+  list.querySelectorAll('.ci-del').forEach(b=>b.onclick=(e)=>{e.stopPropagation(); if(confirm('Remover item da lista?')){ cart = cart.filter(i=>i.product.id!==b.dataset.id); updateCartUI(); updateCardStates(); }});
   // override handlers
   list.querySelectorAll('.ci-override').forEach(inp=>{
     inp.onkeydown = (e)=>{ if(e.key==='Enter'){ e.preventDefault(); inp.blur(); } };
@@ -786,6 +905,58 @@ function renderCartItems(){
   });
 }
 
+function openEditModal(id){
+  const item = cartFind(id);
+  if(!item) return;
+  const p = item.product;
+  document.getElementById('edit-item-id').value = id;
+  document.getElementById('edit-name').value = p.name || '';
+  document.getElementById('edit-code').value = p.code || '';
+  document.getElementById('edit-price').value = (typeof p.price === 'number')? p.price : '';
+  document.getElementById('edit-qty').value = item.qty || 1;
+  document.getElementById('edit-override').value = (typeof item.overrideTotal === 'number')? fmtPrice(item.overrideTotal) : '';
+  document.getElementById('modal-edit-item').classList.add('open');
+}
+
+// save edit modal
+const editSaveBtn = document.getElementById('edit-save-btn');
+if(editSaveBtn) editSaveBtn.onclick = ()=>{
+  const id = document.getElementById('edit-item-id').value;
+  const item = cartFind(id);
+  if(!item) return;
+  const p = item.product;
+  const name = document.getElementById('edit-name').value.trim();
+  const code = document.getElementById('edit-code').value.trim();
+  const price = parseFloat(document.getElementById('edit-price').value) || 0;
+  const qty = parseInt(document.getElementById('edit-qty').value) || 1;
+  const overrideRaw = document.getElementById('edit-override').value.trim();
+  // apply changes locally to cart item (does not overwrite global product list)
+  if(name) p.name = name;
+  if(code) p.code = code;
+  p.price = price;
+  item.qty = qty;
+  const parsed = parseCurrency(overrideRaw);
+  if(parsed===null) delete item.overrideTotal; else item.overrideTotal = parsed;
+  document.getElementById('modal-edit-item').classList.remove('open');
+  updateCartUI(); updateCardStates();
+};
+
+// Open product edit in catalog (reuse product modal)
+function openEditProduct(id){
+  const p = all.find(x=>x.id===id); if(!p) return;
+  resetProductForm();
+  document.getElementById('reg-id').value = id;
+  document.getElementById('i-name').value = p.name || '';
+  document.getElementById('i-desc').value = p.description || '';
+  document.getElementById('i-price').value = (typeof p.price==='number')? p.price : '';
+  selEmoji = p.emoji || '📦';
+  buildEmojis();
+  // show existing image if available
+  if(p.imageUrl){ const prev = document.getElementById('upload-preview'); prev.src = p.imageUrl; prev.classList.add('show'); document.getElementById('upload-label').textContent = 'Imagem atual'; }
+  const saveBtn = document.getElementById('save-btn'); if(saveBtn) saveBtn.textContent = 'Salvar alterações';
+  openModal('modal-reg');
+}
+
 // ══════════════════════════════════════════════════════════════
 //  GRID
 // ══════════════════════════════════════════════════════════════
@@ -804,6 +975,7 @@ function renderGrid(){
       <div class="card-img">${img}
         <span class="card-badge">${p.code}</span>
         <span class="in-cart-tag">✓ Na lista</span>
+        <button class="btn-edit-card" data-id="${p.id}" title="Editar produto">✎</button>
         <button class="btn-del-card" data-id="${p.id}" title="Excluir produto">🗑</button>
       </div>
       <div class="card-body">
@@ -822,6 +994,7 @@ function renderGrid(){
   grid.querySelectorAll(".btn-add").forEach(b=>b.onclick=e=>{e.stopPropagation();addToCart(all.find(x=>x.id===b.dataset.id))});
   grid.querySelectorAll(".qty-ctrl button").forEach(b=>b.onclick=e=>{e.stopPropagation();changeQty(b.dataset.id,Number(b.dataset.d))});
   grid.querySelectorAll(".btn-del-card").forEach(b=>b.onclick=e=>{e.stopPropagation();deleteProduct(b.dataset.id)});
+  grid.querySelectorAll(".btn-edit-card").forEach(b=>b.onclick=e=>{e.stopPropagation(); openEditProduct(b.dataset.id) });
 }
 function updateCardStates(){renderGrid()}
 
@@ -873,6 +1046,9 @@ function resetProductForm(){
   document.getElementById("upload-input").value="";
   document.getElementById("upload-preview").classList.remove("show");
   document.getElementById("upload-label").textContent="Clique para enviar uma imagem";
+  // clear edit id and reset save button text
+  const regIdEl = document.getElementById('reg-id'); if(regIdEl) regIdEl.value = '';
+  const saveBtn = document.getElementById('save-btn'); if(saveBtn){ saveBtn.textContent = 'Cadastrar produto'; saveBtn.disabled = false }
   buildEmojis();
 }
 document.getElementById("btn-register").onclick=()=>{resetProductForm();updateNextCode();openModal("modal-reg")};
@@ -895,11 +1071,26 @@ document.getElementById("save-btn").onclick=async()=>{
   try{
     let imageBase64=null;
     if(uploadFile){const r=await DB.upload(uploadFile);imageBase64=r.base64}
-    const p=await DB.saveProd({name,description:desc,price:priceRaw,emoji:selEmoji,imageBase64});
-    all.unshift(p);filtered=[...all];renderGrid();updateLabel();updateNextCode();
-    closeModal("modal-reg");toast("Produto cadastrado!","ok");
+    const regId = document.getElementById('reg-id').value;
+    if(regId){
+      // update existing product
+      const updated = await DB.updateProd(regId,{name,description:desc,price:priceRaw,emoji:selEmoji,imageBase64});
+      // update in-memory arrays
+      const idx = all.findIndex(x=>x.id===regId);
+      if(idx>-1){
+        all[idx] = {...all[idx], name, description:desc, price:priceRaw, emoji:selEmoji};
+        if(imageBase64) all[idx].imageUrl = imageBase64;
+      }
+      filtered = filtered.map(x=> x.id===regId ? {...x, name, description:desc, price:priceRaw, emoji:selEmoji, ...(imageBase64?{imageUrl:imageBase64}:{})} : x);
+      renderGrid();updateLabel();updateNextCode();
+      closeModal("modal-reg");toast("Produto atualizado!","ok");
+    }else{
+      const p=await DB.saveProd({name,description:desc,price:priceRaw,emoji:selEmoji,imageBase64});
+      all.unshift(p);filtered=[...all];renderGrid();updateLabel();updateNextCode();
+      closeModal("modal-reg");toast("Produto cadastrado!","ok");
+    }
   }catch(e){console.error(e);toast("Erro ao salvar","err")}
-  finally{btn.disabled=false;btn.textContent="Cadastrar produto"}
+  finally{btn.disabled=false;btn.textContent="Cadastrar produto"; uploadFile = null}
 };
 
 // ══════════════════════════════════════════════════════════════
@@ -1071,7 +1262,7 @@ function generatePDF(){
     const qty = item.qty;
     const lt = (typeof item.overrideTotal === 'number') ? item.overrideTotal : p.price*qty;
     const imgCell = p.imageUrl
-      ?`<img src="${p.imageUrl}" style="width:130px;height:130px;object-fit:cover;display:block;border-radius:4px" alt="${p.name}">`
+      ?`<div style="width:130px;height:130px;display:flex;align-items:center;justify-content:center;border-radius:4px;overflow:hidden;background:#fff"><img src="${p.imageUrl}" style="max-width:130px;max-height:130px;width:auto;height:auto;display:block;object-fit:contain" alt="${p.name}"></div>`
       :`<div style="width:130px;height:130px;background:#f0f0f0;display:flex;align-items:center;justify-content:center;font-size:3.5rem;border-radius:4px">${p.emoji||"📦"}</div>`;
     return`<tr style="border-top:1px solid #bbb">
       <td style="padding:.6rem;text-align:center;vertical-align:middle;width:32px;font-size:.85rem;font-weight:600;border-right:1px solid #bbb">${idx+1}</td>
@@ -1081,9 +1272,9 @@ function generatePDF(){
         <div style="font-weight:700;font-size:.88rem;margin-bottom:.35rem">${p.name}</div>
         <div style="font-style:italic;line-height:1.55">${p.description}</div>
       </td>
-      <td style="padding:.6rem;text-align:center;vertical-align:middle;font-weight:700;width:50px;border-right:1px solid #bbb">${qty}</td>
-      <td style="padding:.6rem;text-align:right;vertical-align:middle;font-weight:600;width:80px;border-right:1px solid #bbb">${Number(p.price).toFixed(2).replace(".",",")}</td>
-      <td style="padding:.6rem;text-align:right;vertical-align:middle;font-weight:700;width:85px">${lt.toFixed(2).replace(".",",")}</td>
+      <td style="padding:.6rem;text-align:center;vertical-align:middle;font-weight:700;width:50px;border-right:1px solid #bbb">${qty.toLocaleString('pt-BR')}</td>
+      <td style="padding:.6rem;text-align:right;vertical-align:middle;font-weight:600;width:80px;border-right:1px solid #bbb">${Number(p.price).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
+      <td style="padding:.6rem;text-align:right;vertical-align:middle;font-weight:700;width:85px">${Number(lt).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
     </tr>`;
   }).join("");
 
@@ -1102,9 +1293,9 @@ function generatePDF(){
         <td style="padding:.5rem .75rem;text-align:center;border-right:1px solid #ddd">${cart.length}</td>
         <td style="padding:.5rem .75rem;text-align:center;border-right:1px solid #ddd">${totalQty}</td>
         <td style="padding:.5rem .75rem;text-align:center;border-right:1px solid #ddd">R$ 00,00</td>
-        <td style="padding:.5rem .75rem;text-align:center;border-right:1px solid #ddd">R$ ${total.toFixed(2).replace(".",",")}</td>
+        <td style="padding:.5rem .75rem;text-align:center;border-right:1px solid #ddd">R$ ${Number(total).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
         <td style="padding:.5rem .75rem;text-align:center;border-right:1px solid #ddd">—</td>
-        <td style="padding:.5rem .75rem;text-align:center;font-weight:700;font-size:.95rem">R$ ${total.toFixed(2).replace(".",",")}</td>
+        <td style="padding:.5rem .75rem;text-align:center;font-weight:700;font-size:.95rem">R$ ${Number(total).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
       </tr>
     </table>`;
 
