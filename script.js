@@ -813,8 +813,7 @@ function updateCartUI(){
   document.getElementById("cart-ft").style.display=qty>0?"block":"none";
   if(qty>0){
     document.getElementById("cart-summary").innerHTML=
-      cart.map(i=>`<div class="cart-summary-row"><span>${i.product.name} ×${i.qty}</span><span>${fmtPrice(lineTotal(i))}</span></div>`).join("")+`
-      <div class="cart-summary-row total"><span>Total</span><span>${fmtPrice(total)}</span></div>`;
+      `<div class="cart-summary-row total"><span>Total (${qty} ${qty===1?'item':'itens'})</span><span>${fmtPrice(total)}</span></div>`;
     // ensure cart footer actions reflect edit state
     const actions = document.querySelector('#cart-ft .cart-ft-actions');
     if(actions){
