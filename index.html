@@ -121,6 +121,48 @@
   </div>
 </div>
 
+<!-- ══ MODAL Editar Item (Carrinho) ════════════════════════════════════════════ -->
+<div class="backdrop" id="modal-edit-item">
+  <div class="modal" style="max-width:480px">
+    <div class="modal-hd">
+      <h2>✏️ Editar item</h2>
+      <button class="modal-x" onclick="document.getElementById('modal-edit-item').classList.remove('open')">✕</button>
+    </div>
+    <div class="modal-bd">
+      <input type="hidden" id="edit-item-id">
+      <div class="field-row">
+        <div class="field">
+          <label>Nome</label>
+          <input type="text" id="edit-name">
+        </div>
+        <div class="field">
+          <label>Código</label>
+          <input type="text" id="edit-code">
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>Valor (R$)</label>
+          <input type="number" id="edit-price" min="0" step="0.01">
+        </div>
+        <div class="field">
+          <label>Quantidade</label>
+          <input type="number" id="edit-qty" min="1" step="1">
+        </div>
+      </div>
+      <div class="field">
+        <label>Valor final (opcional)</label>
+        <input type="text" id="edit-override" placeholder="R$ 0,00">
+        <p class="field-hint">Deixe vazio para calcular automaticamente (preço × quantidade).</p>
+      </div>
+    </div>
+    <div class="modal-ft">
+      <button id="edit-save-btn" class="btn btn-primary btn-lg" style="flex:1">Salvar</button>
+      <button class="btn btn-outline btn-lg" onclick="document.getElementById('modal-edit-item').classList.remove('open')">Cancelar</button>
+    </div>
+  </div>
+</div>
+
 <!-- ══ MODAL Cadastro Cliente ════════════════════════════════════ -->
 <div class="backdrop" id="modal-client-form">
   <div class="modal" style="max-width:480px">
@@ -181,7 +223,8 @@
       <button class="modal-x" onclick="closeModal('modal-reg')">✕</button>
     </div>
     <div class="modal-bd">
-      <div class="field">
+        <input type="hidden" id="reg-id">
+        <div class="field">
         <label>Foto do produto</label>
         <div class="upload-area">
           <input type="file" id="upload-input" accept="image/*">
