@@ -412,7 +412,9 @@ async function updateOrderFromCart(){
     }
     _editingOrderId = null;
     updateCartUI();
+    return order;
   }catch(e){ console.error('updateOrderFromCart error',e); toast('Erro ao atualizar pedido','err'); }
+  return null;
 }
 
 function generatePDFFromOrderRender(order, html){
@@ -778,21 +780,27 @@ const lineTotal = item => (typeof item.overrideTotal === 'number' ? item.overrid
 const cartTotal=()=>cart.reduce((s,i)=>s+lineTotal(i),0);
 const cartQty=()=>cart.reduce((s,i)=>s+i.qty,0);
 const cartFind=id=>cart.find(i=>i.product.id===id);
+const cartFindByLine=lineId=>cart.find(i=>i.lineId===lineId);
+const cartQtyForProduct = pid => cart.filter(i=>i.product.id===pid).reduce((s,i)=>s+i.qty,0);
+let _nextLineId = 0;
+function genLineId(){ _nextLineId++; return 'L'+_nextLineId }
 
-function addToCart(product){
-  const ex=cartFind(product.id);
-  if(ex){
-    ex.qty++;
-  }else{
-    cart.push({product,qty:1,overrideTotal:undefined});
+function addToCart(product, asSeparate=false){
+  if(!asSeparate){
+    const ex=cartFind(product.id);
+    if(ex){ ex.qty++; updateCartUI(); updateCardStates(); toast(`${product.name} adicionado`, "ok"); return; }
   }
+  cart.push({ lineId: genLineId(), product, qty:1, overrideTotal:undefined });
   updateCartUI();updateCardStates();
-  toast(`${product.name} adicionado`, "ok");
 }
+
 function changeQty(pid,delta){
-  const item=cartFind(pid);if(!item)return;
+  // pid may be a lineId or product id; prefer lineId
+  let item = cartFindByLine(pid);
+  if(!item) item = cartFind(pid);
+  if(!item) return;
   item.qty+=delta;
-  if(item.qty<=0)cart=cart.filter(i=>i.product.id!==pid);
+  if(item.qty<=0) cart = cart.filter(i=>i.lineId!==item.lineId);
   updateCartUI();updateCardStates();
 }
 function clearCart(){if(!cart.length)return;if(!confirm("Limpar toda a lista?"))return;cart=[];updateCartUI();updateCardStates()}
@@ -834,7 +842,7 @@ function updateCartUI(){
 function renderCartItems(){
   const list=document.getElementById("cart-list");
   if(!cart.length){list.innerHTML=`<div class="cart-empty"><div class="ce">🛒</div><p>Sua lista está vazia.<br>Adicione produtos do catálogo.</p></div>`;return}
-  list.innerHTML=cart.map(({product:p,qty,overrideTotal})=>{
+  list.innerHTML=cart.map(({lineId,product:p,qty,overrideTotal})=>{
     const img=p.imageUrl?`<img src="${p.imageUrl}" alt="">`:`<span>${p.emoji||"📦"}</span>`;
     const lt = (typeof overrideTotal === 'number') ? overrideTotal : p.price*qty;
     const overrideVal = (typeof overrideTotal === 'number') ? fmtPrice(overrideTotal) : '';
@@ -846,31 +854,33 @@ function renderCartItems(){
         <div class="ci-price">${fmtPrice(p.price)} × ${qty} = <strong>${fmtPrice(lt)}</strong></div>
         <div class="ci-override-row">
           <label>Valor final:</label>
-          <input class="ci-override" data-id="${p.id}" placeholder="${fmtPrice(p.price*qty)}" value="${overrideVal}">
-          <button class="ci-clear-override" data-id="${p.id}" title="Limpar">✕</button>
+          <input class="ci-override" data-line="${lineId}" placeholder="${fmtPrice(p.price*qty)}" value="${overrideVal}">
+          <button class="ci-clear-override" data-line="${lineId}" title="Limpar">✕</button>
         </div>
       </div>
       <div class="ci-controls">
-        <button class="ci-edit" data-id="${p.id}" title="Editar">✎</button>
-        <button class="ci-del" data-id="${p.id}" title="Remover">🗑</button>
+        <button class="ci-dup" data-line="${lineId}" title="Duplicar linha">➕</button>
+        <button class="ci-edit" data-line="${lineId}" title="Editar">✎</button>
+        <button class="ci-del" data-line="${lineId}" title="Remover">🗑</button>
         <div class="qty-wrap">
-          <button class="ci-qty-btn remove" data-id="${p.id}" data-d="-1">−</button>
-          <span class="ci-qty" data-id="${p.id}">${qty}</span>
-          <button class="ci-qty-btn" data-id="${p.id}" data-d="1">+</button>
+          <button class="ci-qty-btn remove" data-line="${lineId}" data-d="-1">−</button>
+          <span class="ci-qty" data-line="${lineId}">${qty}</span>
+          <button class="ci-qty-btn" data-line="${lineId}" data-d="1">+</button>
         </div>
       </div>
     </div>`;
   }).join("");
-  list.querySelectorAll(".ci-qty-btn").forEach(b=>b.onclick=()=>changeQty(b.dataset.id,Number(b.dataset.d)));
-  // edit / delete handlers
-  list.querySelectorAll('.ci-edit').forEach(b=>b.onclick=(e)=>{e.stopPropagation(); openEditModal(b.dataset.id)});
-  list.querySelectorAll('.ci-del').forEach(b=>b.onclick=(e)=>{e.stopPropagation(); if(confirm('Remover item da lista?')){ cart = cart.filter(i=>i.product.id!==b.dataset.id); updateCartUI(); updateCardStates(); }});
+  list.querySelectorAll(".ci-qty-btn").forEach(b=>b.onclick=()=>changeQty(b.dataset.line,Number(b.dataset.d)));
+  // duplicate / edit / delete handlers
+  list.querySelectorAll('.ci-dup').forEach(b=>b.onclick=(e)=>{e.stopPropagation(); const line=b.dataset.line; const it=cartFindByLine(line); if(!it)return; addToCart(it.product, true); });
+  list.querySelectorAll('.ci-edit').forEach(b=>b.onclick=(e)=>{e.stopPropagation(); openEditModal(b.dataset.line)});
+  list.querySelectorAll('.ci-del').forEach(b=>b.onclick=(e)=>{e.stopPropagation(); if(confirm('Remover item da lista?')){ cart = cart.filter(i=>i.lineId!==b.dataset.line); updateCartUI(); updateCardStates(); }});
   // override handlers
   list.querySelectorAll('.ci-override').forEach(inp=>{
     inp.onkeydown = (e)=>{ if(e.key==='Enter'){ e.preventDefault(); inp.blur(); } };
     inp.onblur = ()=>{
-      const id = inp.dataset.id;
-      const item = cartFind(id);
+      const line = inp.dataset.line;
+      const item = cartFindByLine(line);
       if(!item) return;
       const val = parseCurrency(inp.value);
       if(val===null){ delete item.overrideTotal; }
@@ -879,13 +889,13 @@ function renderCartItems(){
     };
   });
   list.querySelectorAll('.ci-clear-override').forEach(b=>b.onclick=()=>{
-    const id = b.dataset.id; const item = cartFind(id); if(!item) return; delete item.overrideTotal; updateCartUI();
+    const line = b.dataset.line; const item = cartFindByLine(line); if(!item) return; delete item.overrideTotal; updateCartUI();
   });
   // allow manual edit of quantity by clicking the qty span
   list.querySelectorAll('.ci-qty').forEach(span=>{
     span.onclick = ()=>{
-      const id = span.dataset.id;
-      const item = cartFind(id);
+      const line = span.dataset.line;
+      const item = cartFindByLine(line);
       if(!item) return;
       // prevent creating multiple inputs
       if(span.querySelector('input')) return;
@@ -894,7 +904,7 @@ function renderCartItems(){
       inp.onkeydown = (e)=>{ if(e.key==='Enter'){ e.preventDefault(); inp.blur(); } };
       inp.onblur = ()=>{
         const v = parseInt(inp.value);
-        if(isNaN(v) || v<=0){ cart = cart.filter(i=>i.product.id!==id); }
+        if(isNaN(v) || v<=0){ cart = cart.filter(i=>i.lineId!==item.lineId); }
         else { item.qty = v; }
         updateCartUI(); updateCardStates();
       };
@@ -905,11 +915,11 @@ function renderCartItems(){
   });
 }
 
-function openEditModal(id){
-  const item = cartFind(id);
+function openEditModal(lineId){
+  const item = cartFindByLine(lineId);
   if(!item) return;
   const p = item.product;
-  document.getElementById('edit-item-id').value = id;
+  document.getElementById('edit-item-id').value = lineId;
   document.getElementById('edit-name').value = p.name || '';
   document.getElementById('edit-code').value = p.code || '';
   document.getElementById('edit-price').value = (typeof p.price === 'number')? p.price : '';
@@ -922,7 +932,7 @@ function openEditModal(id){
 const editSaveBtn = document.getElementById('edit-save-btn');
 if(editSaveBtn) editSaveBtn.onclick = ()=>{
   const id = document.getElementById('edit-item-id').value;
-  const item = cartFind(id);
+  const item = cartFindByLine(id) || cartFind(id);
   if(!item) return;
   const p = item.product;
   const name = document.getElementById('edit-name').value.trim();
@@ -969,7 +979,8 @@ function renderGrid(){
     return;
   }
   grid.innerHTML=filtered.map(p=>{
-    const inCart=!!cartFind(p.id),qty=inCart?cartFind(p.id).qty:0;
+    const inCart=cart.filter(i=>i.product.id===p.id).length>0;
+    const qty=cartQtyForProduct(p.id);
     const img=p.imageUrl?`<img src="${p.imageUrl}" alt="${p.name}" loading="lazy">`:`<span>${p.emoji||"📦"}</span>`;
     return`<div class="card${inCart?" in-cart":""}" data-id="${p.id}">
       <div class="card-img">${img}
@@ -1170,7 +1181,7 @@ document.getElementById("settings-save-btn").onclick=()=>{
 // ══════════════════════════════════════════════════════════════
 //  PDF — MODELO PROPOSTA COMERCIAL
 // ══════════════════════════════════════════════════════════════
-function generatePDF(){
+async function generatePDF(){
   if(!cart.length)return;
   if(!selectedClient){
     document.getElementById("no-client-warn").classList.remove("hidden");
@@ -1179,16 +1190,28 @@ function generatePDF(){
   }
 
   const cfg=loadCfg();
-  // increment proposal number
-  cfg.proposalCount=(cfg.proposalCount||148)+1;
-  saveCfg(cfg);
-  // Save order metadata to history (keeps most recent 50)
-  try{
-    const order = buildOrderObject();
-    // ensure proposalNumber is current
-    order.proposalNumber = cfg.proposalCount;
-    saveOrderToHistory(order);
-  }catch(e){ console.error('error saving order to history',e); }
+  // If editing an existing order, persist the edits instead of creating a new history entry.
+  let _pdfUpdatedOrder = null;
+  let proposalCountDisplay = cfg.proposalCount;
+  if(_editingOrderId){
+    try{
+      // Persist updates (Firestore or localStorage) and clear editing state
+      _pdfUpdatedOrder = await updateOrderFromCart();
+      proposalCountDisplay = (_pdfUpdatedOrder && _pdfUpdatedOrder.proposalNumber) ? _pdfUpdatedOrder.proposalNumber : cfg.proposalCount;
+    }catch(e){ console.error('error updating edited order before PDF',e); }
+  } else {
+    // increment proposal number for a new proposal
+    cfg.proposalCount=(cfg.proposalCount||148)+1;
+    saveCfg(cfg);
+    // Save order metadata to history (keeps most recent 50)
+    try{
+      const order = buildOrderObject();
+      // ensure proposalNumber is current
+      order.proposalNumber = cfg.proposalCount;
+      saveOrderToHistory(order);
+      proposalCountDisplay = cfg.proposalCount;
+    }catch(e){ console.error('error saving order to history',e); }
+  }
 
   const c=selectedClient;
   const total=cartTotal();
@@ -1215,7 +1238,7 @@ function generatePDF(){
   // ── Número da proposta ───────────────────────────────────────
   const proposalHtml=`
     <div style="text-align:center;padding:.6rem 1rem .5rem">
-      <div style="font-size:1.2rem;font-weight:700">Proposta Nº ${cfg.proposalCount}</div>
+      <div style="font-size:1.2rem;font-weight:700">Proposta Nº ${proposalCountDisplay}</div>
     </div>`;
 
   // ── Bloco Para (cliente) + tabela número/data ────────────────
@@ -1234,7 +1257,7 @@ function generatePDF(){
         <table style="width:100%;height:100%;border-collapse:collapse;font-size:.82rem">
           <tr style="border-bottom:1px solid #999">
             <td style="padding:.5rem .75rem;border-right:1px solid #999;font-weight:600">Número da Proposta</td>
-            <td style="padding:.5rem .75rem;text-align:center;font-weight:700">${cfg.proposalCount}</td>
+            <td style="padding:.5rem .75rem;text-align:center;font-weight:700">${proposalCountDisplay}</td>
           </tr>
           <tr>
             <td style="padding:.5rem .75rem;border-right:1px solid #999;font-weight:600">Data</td>
@@ -1316,7 +1339,7 @@ function generatePDF(){
         </div>
         <div style="text-align:center">
           <div style="border-top:1px solid #333;min-width:200px;padding-top:.25rem">Assinatura do cliente</div>
-          <div style="margin-top:.2rem">Proposta N°: ${cfg.proposalCount}</div>
+          <div style="margin-top:.2rem">Proposta N°: ${proposalCountDisplay}</div>
         </div>
         <div style="text-align:right;font-weight:700;font-size:1rem">
           R$ ${total.toFixed(2).replace(".",",")}
@@ -1325,7 +1348,7 @@ function generatePDF(){
     </div>`;
 
   const html=`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8">
-  <title>Proposta ${cfg.proposalCount} — ${c.name}</title>
+  <title>Proposta ${proposalCountDisplay} — ${c.name}</title>
   <style>
     *{box-sizing:border-box;margin:0;padding:0}
     body{font-family:'Times New Roman',Times,serif;color:#000;background:#fff;font-size:14px}
