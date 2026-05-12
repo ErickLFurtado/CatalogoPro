@@ -30,8 +30,15 @@ const DB={
   saveOrder: async(order)=>{
     if(!_currentUid) throw new Error('not-authenticated');
     await fbInit();
-    const { collection, addDoc, serverTimestamp } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
-    const docRef = await addDoc(collection(_db,'orders'),{...order,userId:_currentUid,createdAt:serverTimestamp()});
+    const { collection, addDoc, serverTimestamp, Timestamp } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
+    // expiresAt = 30 days from now (used for TTL queries / cleanup)
+    const expiresAt = new Date(); expiresAt.setDate(expiresAt.getDate() + 30);
+    const docRef = await addDoc(collection(_db,'orders'),{
+      ...order,
+      userId: _currentUid,
+      createdAt: serverTimestamp(),
+      expiresAt: Timestamp.fromDate(expiresAt)
+    });
     return { id: docRef.id };
   },
   updateOrder: async(orderId, order)=>{
@@ -44,8 +51,14 @@ const DB={
     await fbInit();
     const { collection, query, where, orderBy, limit, getDocs, startAfter, Timestamp } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
     const col = collection(_db,'orders');
+    // Default: only show orders from the last 30 days when no filter is set
+    let effectiveDateFrom = dateFrom;
+    if(!effectiveDateFrom && !dateTo){
+      const d30 = new Date(); d30.setDate(d30.getDate() - 29); d30.setHours(0,0,0,0);
+      effectiveDateFrom = d30;
+    }
     const constraints = [where('userId','==',_currentUid), orderBy('createdAt','desc')];
-    if(dateFrom){ constraints.push(where('createdAt','>=', Timestamp.fromDate(dateFrom))); }
+    if(effectiveDateFrom){ constraints.push(where('createdAt','>=', Timestamp.fromDate(effectiveDateFrom))); }
     if(dateTo){
       const endOfDay = new Date(dateTo); endOfDay.setHours(23,59,59,999);
       constraints.push(where('createdAt','<=', Timestamp.fromDate(endOfDay)));
@@ -159,24 +172,23 @@ function getOrderHistory(){
   }catch(e){ console.error('getOrderHistory error',e); return []; }
 }
 
-function saveOrderToHistory(order){
+async function saveOrderToHistory(order){
   if(!order) return;
-  // If authenticated, persist to Firestore; otherwise fallback to localStorage
   if(_currentUid){
-    DB.saveOrder(order).then(res=>{
-      // optionally annotate order id
+    try{
+      const res = await DB.saveOrder(order);
       try{ order.id = res.id; }catch(_){}
-    }).catch(err=>{
+    }catch(err){
       console.error('saveOrderToHistory firestore error',err);
-      // fallback to local storage
+      // fallback to localStorage
       try{ const hist = getOrderHistory(); hist.unshift(order); if(hist.length>50) hist.length=50; localStorage.setItem(ORDER_HISTORY_KEY, JSON.stringify(hist)); }catch(e){console.error(e)}
-    });
+    }
     return;
   }
   try{
     const hist = getOrderHistory();
     hist.unshift(order);
-    if(hist.length>50) hist.length = 50; // keep newest 50
+    if(hist.length>50) hist.length = 50;
     localStorage.setItem(ORDER_HISTORY_KEY, JSON.stringify(hist));
   }catch(e){ console.error('saveOrderToHistory error',e); }
 }
@@ -1245,7 +1257,7 @@ document.getElementById("settings-save-btn").onclick=()=>{
 // ══════════════════════════════════════════════════════════════
 //  PDF — MODELO PROPOSTA COMERCIAL
 // ══════════════════════════════════════════════════════════════
-function generatePDF(){
+async function generatePDF(){
   if(!cart.length)return;
   if(!selectedClient){
     document.getElementById("no-client-warn").classList.remove("hidden");
@@ -1257,12 +1269,12 @@ function generatePDF(){
   // increment proposal number
   cfg.proposalCount=(cfg.proposalCount||148)+1;
   saveCfg(cfg);
-  // Save order metadata to history (keeps most recent 50)
+  // Save order metadata to history before opening PDF window
   try{
     const order = buildOrderObject();
     // ensure proposalNumber is current
     order.proposalNumber = cfg.proposalCount;
-    saveOrderToHistory(order);
+    await saveOrderToHistory(order);
   }catch(e){ console.error('error saving order to history',e); }
 
   const c=selectedClient;
