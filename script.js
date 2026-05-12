@@ -40,36 +40,45 @@ const DB={
     const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
     await setDoc(doc(_db,'orders',orderId),{...order,userId:_currentUid},{merge:true});
   },
-  listOrdersPage: async({pageSize=10, startAfterDoc=null}={})=>{
+  listOrdersPage: async({pageSize=20, startAfterDoc=null, dateFrom=null, dateTo=null}={})=>{
     await fbInit();
-    const { collection, query, where, orderBy, limit, getDocs, startAfter } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
-    let q;
+    const { collection, query, where, orderBy, limit, getDocs, startAfter, Timestamp } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
     const col = collection(_db,'orders');
-    if(startAfterDoc){ q = query(col, where('userId','==',_currentUid), orderBy('createdAt','desc'), startAfter(startAfterDoc), limit(pageSize)); }
-    else { q = query(col, where('userId','==',_currentUid), orderBy('createdAt','desc'), limit(pageSize)); }
+    const constraints = [where('userId','==',_currentUid), orderBy('createdAt','desc')];
+    if(dateFrom){ constraints.push(where('createdAt','>=', Timestamp.fromDate(dateFrom))); }
+    if(dateTo){
+      const endOfDay = new Date(dateTo); endOfDay.setHours(23,59,59,999);
+      constraints.push(where('createdAt','<=', Timestamp.fromDate(endOfDay)));
+    }
+    if(startAfterDoc){ constraints.push(startAfter(startAfterDoc)); }
+    constraints.push(limit(pageSize));
     try{
-      const snap = await getDocs(q);
+      const snap = await getDocs(query(col, ...constraints));
       const docs = []; snap.forEach(d=>docs.push({ id:d.id, ...d.data() }));
       const lastDoc = snap.docs.length? snap.docs[snap.docs.length-1] : null;
       return { orders: docs, lastDoc };
     }catch(err){
-      // Firestore requires a composite index for this query in some projects.
-      // Fallback: perform a simple where() query and sort client-side (non-paginable).
       console.warn('listOrdersPage query error, falling back to client-side sort',err);
       try{
-        const snap2 = await getDocs(query(col, where('userId','==',_currentUid), limit(pageSize)));
+        const fallbackConstraints = [where('userId','==',_currentUid), limit(pageSize)];
+        const snap2 = await getDocs(query(col, ...fallbackConstraints));
         const docs = [];
         snap2.forEach(d=>docs.push({ id:d.id, ...d.data() }));
-        // sort by createdAt (timestamps may be Firestore Timestamp or ISO strings)
         docs.sort((a,b)=>{
           const ta = a.createdAt && a.createdAt.toDate ? a.createdAt.toDate().getTime() : (a.createdAt? new Date(a.createdAt).getTime() : 0);
           const tb = b.createdAt && b.createdAt.toDate ? b.createdAt.toDate().getTime() : (b.createdAt? new Date(b.createdAt).getTime() : 0);
           return tb - ta;
         });
-        return { orders: docs, lastDoc: null };
-      }catch(e){
-        throw err; // rethrow original
-      }
+        // apply client-side date filter as fallback
+        const filtered = docs.filter(o=>{
+          const t = o.createdAt && o.createdAt.toDate ? o.createdAt.toDate() : (o.createdAt? new Date(o.createdAt) : null);
+          if(!t) return true;
+          if(dateFrom && t < dateFrom) return false;
+          if(dateTo){ const end = new Date(dateTo); end.setHours(23,59,59,999); if(t > end) return false; }
+          return true;
+        });
+        return { orders: filtered, lastDoc: null };
+      }catch(e){ throw err; }
     }
   },
   deleteOrderById: async(id)=>{ await fbInit(); const{doc,deleteDoc}=await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js"); await deleteDoc(doc(_db,'orders',id)); },
@@ -192,6 +201,17 @@ function buildOrderObject(){
 //  ORDER HISTORY UI helpers
 // ═════════════════════════════════════════════════════════════════════=
 function openHistoryModal(){
+  // default to last 30 days on first open
+  const fromEl = document.getElementById('history-filter-from');
+  const toEl   = document.getElementById('history-filter-to');
+  if(fromEl && !fromEl.value && toEl && !toEl.value){
+    const today = new Date();
+    const from  = new Date(); from.setDate(today.getDate() - 29);
+    toEl.value   = today.toISOString().slice(0,10);
+    fromEl.value = from.toISOString().slice(0,10);
+    historyFilterDateFrom = new Date(fromEl.value + 'T00:00:00');
+    historyFilterDateTo   = new Date(toEl.value   + 'T23:59:59');
+  }
   renderOrderHistory();
   openModal('modal-history');
 }
@@ -203,6 +223,7 @@ function renderOrderHistory(){
   if(_currentUid){
     historyCurrentPage = 0;
     historyCursors = [null];
+    historyLastDocs = [];
     fetchOrdersPage(0);
     return;
   }
@@ -231,11 +252,56 @@ function renderOrderHistory(){
 }
 
 // Pagination state for Firestore-backed history
-let historyPageSize = 10;
-let historyCursors = [null]; // startAfter cursors per page (DocumentSnapshot or null)
-let historyLastDocs = []; // store last docs per fetched page
+let historyPageSize = 20;
+let historyCursors = [null];
+let historyLastDocs = [];
 let historyCurrentPage = 0;
 let historyCurrentOrders = [];
+let historyFilterDateFrom = null;
+let historyFilterDateTo = null;
+
+function getHistoryFilters(){
+  const fromEl = document.getElementById('history-filter-from');
+  const toEl   = document.getElementById('history-filter-to');
+  const from = fromEl && fromEl.value ? new Date(fromEl.value + 'T00:00:00') : null;
+  const to   = toEl   && toEl.value   ? new Date(toEl.value   + 'T23:59:59') : null;
+  return { dateFrom: from, dateTo: to };
+}
+
+function applyHistoryFilters(){
+  historyCurrentPage = 0;
+  historyCursors = [null];
+  historyLastDocs = [];
+  const { dateFrom, dateTo } = getHistoryFilters();
+  historyFilterDateFrom = dateFrom;
+  historyFilterDateTo   = dateTo;
+  fetchOrdersPage(0);
+}
+
+function clearHistoryFilters(){
+  const fromEl = document.getElementById('history-filter-from');
+  const toEl   = document.getElementById('history-filter-to');
+  if(fromEl) fromEl.value = '';
+  if(toEl)   toEl.value   = '';
+  historyFilterDateFrom = null;
+  historyFilterDateTo   = null;
+  historyCurrentPage = 0;
+  historyCursors = [null];
+  historyLastDocs = [];
+  fetchOrdersPage(0);
+}
+
+function setLast30Days(){
+  const today = new Date();
+  const from  = new Date(); from.setDate(today.getDate() - 29);
+  const toStr   = today.toISOString().slice(0,10);
+  const fromStr = from.toISOString().slice(0,10);
+  const fromEl  = document.getElementById('history-filter-from');
+  const toEl    = document.getElementById('history-filter-to');
+  if(fromEl) fromEl.value = fromStr;
+  if(toEl)   toEl.value   = toStr;
+  applyHistoryFilters();
+}
 
 async function fetchOrdersPage(pageIndex){
   const el = document.getElementById('history-list');
@@ -246,48 +312,56 @@ async function fetchOrdersPage(pageIndex){
   el.innerHTML = '<div style="text-align:center;padding:1.25rem;color:var(--muted)">Carregando…</div>';
   try{
     const startAfterDoc = historyCursors[pageIndex] || null;
-    const res = await DB.listOrdersPage({ pageSize: historyPageSize, startAfterDoc });
+    const res = await DB.listOrdersPage({ pageSize: historyPageSize, startAfterDoc, dateFrom: historyFilterDateFrom, dateTo: historyFilterDateTo });
     const orders = res.orders || [];
     historyCurrentOrders = orders;
     historyLastDocs[pageIndex] = res.lastDoc || null;
-    // Prepare cursor for next page
     if(orders.length === historyPageSize){
-      // ensure next cursor stored
       historyCursors[pageIndex+1] = historyLastDocs[pageIndex];
     } else {
       historyCursors[pageIndex+1] = null;
     }
-    // render rows
-    if(!orders.length){ el.innerHTML = '<div style="text-align:center;padding:2rem;color:var(--hint);font-size:.875rem">Nenhum pedido salvo</div>'; }
-    else{
+    if(!orders.length){
+      const hasFilter = historyFilterDateFrom || historyFilterDateTo;
+      el.innerHTML = `<div style="text-align:center;padding:2rem;color:var(--hint);font-size:.875rem">${hasFilter ? 'Nenhum pedido encontrado no período selecionado' : 'Nenhum pedido salvo'}</div>`;
+    } else {
       const rows = orders.map((o, idx)=>{
         const date = o.createdAt && o.createdAt.toDate ? o.createdAt.toDate().toLocaleString('pt-BR') : (o.createdAt? new Date(o.createdAt).toLocaleString('pt-BR') : '—');
         const client = o.client && o.client.name ? o.client.name : '—';
         const total = typeof o.total === 'number' ? fmtPrice(o.total) : (o.total||'—');
+        const itemCount = (o.items||[]).length;
         return `
-          <div class="history-row" data-id="${o.id}" style="display:flex;gap:.6rem;align-items:center;padding:.6rem;border-bottom:1px solid var(--border)">
-            <div style="flex:0 0 36px;font-weight:700;color:var(--muted)">${pageIndex*historyPageSize + idx + 1}</div>
-            <div style="flex:1">
-              <div style="font-weight:700">${o.proposalNumber?('Proposta Nº '+o.proposalNumber):'Pedido'}</div>
-              <div style="font-size:.85rem;color:var(--muted)">${client} • ${date}</div>
+          <div class="history-row" data-id="${o.id}">
+            <div class="history-row-num">${pageIndex*historyPageSize + idx + 1}</div>
+            <div class="history-row-info">
+              <div class="history-row-title">${o.proposalNumber?('Proposta Nº '+o.proposalNumber):'Pedido'}</div>
+              <div class="history-row-meta">${client} • ${date} • ${itemCount} ${itemCount===1?'item':'itens'}</div>
             </div>
-            <div style="flex:0 0 120px;text-align:right;font-weight:700">${total}</div>
-            <div style="flex:0 0 200px;display:flex;gap:.5rem;justify-content:flex-end">
-              <button class="btn btn-ghost" onclick="(function(id){editOrderFromHistory(id)})('${o.id}')">Editar</button>
-              <button class="btn btn-ghost" onclick="(function(id){generatePDFFromOrder(id)})('${o.id}')">Visualizar / Imprimir</button>
-              <button class="btn btn-outline" onclick="(function(id){deleteOrderFromHistory(id)})('${o.id}')">Excluir</button>
+            <div class="history-row-total">${total}</div>
+            <div class="history-row-actions">
+              <button class="btn btn-ghost btn-sm" onclick="(function(id){editOrderFromHistory(id)})('${o.id}')">Editar</button>
+              <button class="btn btn-ghost btn-sm" onclick="(function(id){generatePDFFromOrder(id)})('${o.id}')">PDF</button>
+              <button class="btn btn-outline btn-sm btn-danger" onclick="(function(id){deleteOrderFromHistory(id)})('${o.id}')">✕</button>
             </div>
           </div>`;
       }).join('');
       el.innerHTML = rows;
     }
     historyCurrentPage = pageIndex;
-    if(info) info.textContent = `Página ${historyCurrentPage+1}`;
+    const start = pageIndex * historyPageSize + 1;
+    const end   = pageIndex * historyPageSize + orders.length;
+    if(info){
+      if(orders.length){
+        info.textContent = `Exibindo ${start}–${end} pedidos · Página ${historyCurrentPage+1}`;
+      } else {
+        info.textContent = '';
+      }
+    }
     if(prevBtn) prevBtn.disabled = (historyCurrentPage===0);
     if(nextBtn) nextBtn.disabled = !(historyCursors[historyCurrentPage+1]);
   }catch(err){
     console.error('fetchOrdersPage error',err);
-    el.innerHTML = '<div style="text-align:center;padding:2rem;color:var(--danger);font-size:.875rem">Erro ao carregar histórico</div>';
+    el.innerHTML = '<div style="text-align:center;padding:2rem;color:var(--danger);font-size:.875rem">Erro ao carregar histórico. Verifique o console.</div>';
   }
 }
 
@@ -297,7 +371,7 @@ function historyPrev(){ if(historyCurrentPage>0) fetchOrdersPage(historyCurrentP
 function deleteOrderFromHistory(id){
   try{
     if(_currentUid){
-      DB.deleteOrderById(id).then(()=>{ fetchOrdersPage(historyCurrentPage); }).catch(err=>{ console.error(err); toast('Erro ao excluir pedido','err'); });
+      DB.deleteOrderById(id).then(()=>{ fetchOrdersPage(historyCurrentPage); toast('Pedido excluído','ok'); }).catch(err=>{ console.error(err); toast('Erro ao excluir pedido','err'); });
       return;
     }
     const hist = getOrderHistory().filter(h=>h.id!==id);
@@ -851,6 +925,7 @@ function renderCartItems(){
       </div>
       <div class="ci-controls">
         <button class="ci-edit" data-id="${p.id}" title="Editar">✎</button>
+        <button class="ci-dup" data-id="${p.id}" title="Duplicar">⧉</button>
         <button class="ci-del" data-id="${p.id}" title="Remover">🗑</button>
         <div class="qty-wrap">
           <button class="ci-qty-btn remove" data-id="${p.id}" data-d="-1">−</button>
@@ -863,6 +938,7 @@ function renderCartItems(){
   list.querySelectorAll(".ci-qty-btn").forEach(b=>b.onclick=()=>changeQty(b.dataset.id,Number(b.dataset.d)));
   // edit / delete handlers
   list.querySelectorAll('.ci-edit').forEach(b=>b.onclick=(e)=>{e.stopPropagation(); openEditModal(b.dataset.id)});
+  list.querySelectorAll('.ci-dup').forEach(b=>b.onclick=(e)=>{e.stopPropagation(); const id=b.dataset.id; const item=cartFind(id); if(!item) return; const prodClone=JSON.parse(JSON.stringify(item.product)); prodClone.id = prodClone.id + '::' + Date.now(); const newItem={product:prodClone, qty:item.qty, overrideTotal:(typeof item.overrideTotal==='number')?item.overrideTotal:undefined}; cart.push(newItem); updateCartUI(); updateCardStates(); });
   list.querySelectorAll('.ci-del').forEach(b=>b.onclick=(e)=>{e.stopPropagation(); if(confirm('Remover item da lista?')){ cart = cart.filter(i=>i.product.id!==b.dataset.id); updateCartUI(); updateCardStates(); }});
   // override handlers
   list.querySelectorAll('.ci-override').forEach(inp=>{

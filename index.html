@@ -449,26 +449,38 @@
 
 <!-- ══ MODAL Histórico de Pedidos ════════════════════════════════════ -->
 <div class="backdrop" id="modal-history">
-  <div class="modal" style="max-width:720px">
+  <div class="modal" style="max-width:780px">
     <div class="modal-hd">
       <h2>📜 Histórico de pedidos</h2>
       <button class="modal-x" onclick="closeModal('modal-history')">✕</button>
     </div>
     <div class="modal-bd">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem">
-        <div style="font-size:.92rem;color:var(--muted)">Últimos pedidos (máx. 50)</div>
-        <div>
-          <button class="btn btn-ghost" id="history-clear-btn">Limpar tudo</button>
+      <!-- Filtros -->
+      <div class="history-filter-bar">
+        <div class="history-filter-group">
+          <label class="history-filter-label">De</label>
+          <input type="date" id="history-filter-from" class="history-filter-input">
         </div>
+        <div class="history-filter-group">
+          <label class="history-filter-label">Até</label>
+          <input type="date" id="history-filter-to" class="history-filter-input">
+        </div>
+        <button class="btn btn-primary btn-sm" onclick="applyHistoryFilters()">Filtrar</button>
+        <button class="btn btn-ghost btn-sm" onclick="setLast30Days()">Últimos 30 dias</button>
+        <button class="btn btn-ghost btn-sm" onclick="clearHistoryFilters()">Limpar filtro</button>
+        <div style="flex:1"></div>
+        <button class="btn btn-ghost btn-sm" id="history-clear-btn" style="color:var(--danger)">Limpar tudo</button>
       </div>
+      <!-- Lista -->
       <div id="history-list" style="min-height:120px">
         <div style="text-align:center;padding:2rem;color:var(--hint);font-size:.875rem">Nenhum pedido salvo</div>
       </div>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:0.5rem">
-        <div style="font-size:.85rem;color:var(--muted)" id="history-pager-info">Página 0</div>
+      <!-- Paginação -->
+      <div class="history-pager">
+        <div class="history-pager-info" id="history-pager-info"></div>
         <div style="display:flex;gap:.5rem">
-          <button class="btn btn-ghost" id="history-prev">Anterior</button>
-          <button class="btn btn-ghost" id="history-next">Próxima</button>
+          <button class="btn btn-ghost btn-sm" id="history-prev">← Anterior</button>
+          <button class="btn btn-ghost btn-sm" id="history-next">Próxima →</button>
         </div>
       </div>
     </div>
